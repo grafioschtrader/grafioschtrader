@@ -82,6 +82,12 @@ public class SecurityPositionSummary extends SecuritycurrencyPositionSummary<Sec
   @Schema(description = "Current number of units held in the position")
   public double units;
 
+  @Schema(description = """
+      The security accounts that hold or once held the instrument, with the units of each. Set only by the reports over
+      all portfolios of a tenant, null elsewhere and for cash accounts.""")
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public List<PositionAccountUnits> accountUnits;
+
   @Schema(description = "Cumulative split factor from base transaction for corporate action adjustments")
   public double splitFactorFromBaseTransaction = 1.0;
 

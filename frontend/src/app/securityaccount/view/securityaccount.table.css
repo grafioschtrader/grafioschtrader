@@ -30,6 +30,24 @@ tr.p-datatable-row-selected > td.gt-sticky-column {
   color: var(--p-datatable-row-selected-color);
 }
 
+/* Opens the split of a position lying in several portfolios. */
+.position-split {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--gt-link-color);
+  text-align: start;
+  text-decoration: underline;
+}
+
+.position-split:hover {
+  color: var(--gt-link-hover-color);
+}
+
+tr.p-datatable-row-selected .position-split {
+  color: inherit;
+}
+
 .gt-sticky-last {
   border-inline-end: 2px solid var(--p-datatable-body-cell-border-color);
 }

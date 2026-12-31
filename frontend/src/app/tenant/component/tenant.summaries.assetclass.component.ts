@@ -258,6 +258,11 @@ export class TenantSummariesAssetclassComponent extends SecurityaccountBaseTable
     });
   }
 
+  /** The report of a security account has no variant with cash. */
+  protected override getSplitReportGroups(): { portfolio: string; account: string } {
+    return { portfolio: this.reportGroup, account: 'assetclasstype' };
+  }
+
   protected override getComponentId(): string {
     return AppSettings.DEPOT_CASH_KEY;
   }

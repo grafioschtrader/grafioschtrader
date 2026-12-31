@@ -157,6 +157,17 @@
               [svgStyle]="{ 'width.px':14, 'height.px':14 }" />
             } } @case ('logo') { @if (getValueByPath(el, field); as logoUrl) {
             <img class="watchlist-logo-preview" [src]="logoUrl" width="36" height="16" alt="" />
+            } } @case ('positionSplit') { @if (isPositionSplit(el)) {
+            <button
+              type="button"
+              class="position-split"
+              (click)="openPositionSplit(el)"
+              [pTooltip]="getPositionSplitTooltip(el)"
+              tooltipPosition="top">
+              {{ getValueByPath(el, field) }}
+            </button>
+            } @else {
+            <span [pTooltip]="getValueByPath(el, field)" tooltipPosition="top">{{ getValueByPath(el, field) }}</span>
             } } @default {
             <span [pTooltip]="getValueByPath(el, field)" tooltipPosition="top">{{ getValueByPath(el, field) }}</span>
             } }

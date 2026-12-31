@@ -1,6 +1,7 @@
 import type { Security } from '../security';
 import type { LastpriceOrigin } from '../types/lastprice.origin';
 import type { DisposalCostDetail } from './disposal.cost.detail';
+import type { PositionAccountUnits } from './position.account.units';
 
 /** One security position returned by the securities reports. */
 export interface SecurityPositionSummary {
@@ -29,6 +30,11 @@ export interface SecurityPositionSummary {
 
   mainCurrency: string;
   units: number;
+  /**
+   * The security accounts that hold or once held the instrument. Only the reports over all portfolios of the client
+   * fill it, and not for cash accounts.
+   */
+  accountUnits?: PositionAccountUnits[];
   splitFactorFromBaseTransaction: number;
   transactionCost: number;
   transactionCostMC: number;

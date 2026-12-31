@@ -292,9 +292,17 @@ public abstract class SecurityPositionSummaryReport {
         .newCollectorIfEnabled(tenant.getIdTenant());
     // Resolved once for the whole report, the loop over the security accounts must not change the methods
     final CostBasisMethods costBasisMethods = costBasisMethodService.forTenant(tenant.getIdTenant());
+    // Only the reports of the tenant join portfolios; a single account or portfolio has nothing to split
+    final PositionAccountUnitsCollector accountUnitsCollector = idPortfolio == null && securityaccountList.size() > 1
+        ? new PositionAccountUnitsCollector(securityaccountList)
+        : null;
     securityPositionReplay.replay(securityaccountList, securityPositionSummaryMap, excludeDivTaxcost, dateCurrencyMap,
         costBasisMethods, transaction -> transaction.getTransactionTime().isBefore(untilDatePlus.atStartOfDay()),
-        disposalCollector == null ? null : disposalCollector::accept, null);
+        disposalCollector == null ? null : disposalCollector::accept,
+        accountUnitsCollector == null ? null : accountUnitsCollector::accept);
+    if (accountUnitsCollector != null) {
+      accountUnitsCollector.assignTo(securityPositionSummaryMap.values());
+    }
 
     final List<SecurityPositionSummary> securityPositionSummaryList = securityJpaRepository
         .processOpenPositionsWithActualPrice(dateCurrencyMap.getUntilDate(), securityPositionSummaryMap);

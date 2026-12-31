@@ -22,6 +22,9 @@ import type { SecurityPositionCurrenyGroupSummary } from '../../entities/view/se
 import { Subscription } from 'rxjs';
 import { ColumnConfig, ColumnGroupConfig } from '../../lib/datashowbase/column.config';
 import type { SecurityPositionSummary } from '../../entities/view/security.position.summary';
+import { countPortfolios, getHolders } from '../model/position.split';
+import type { PositionSplitDialogData } from './position-split-dialog.component';
+import { DialogService } from '@openng/optimus-ui/dynamicdialog';
 import { TransactionCallParam } from '../../transaction/component/transaction.call.parm';
 import { MenuItem, MenuItemCommandEvent, SelectItem } from '@openng/optimus-ui/api';
 import { Portfolio } from '../../entities/portfolio';
@@ -160,6 +163,23 @@ export abstract class SecurityaccountBaseTable extends TableConfigBase implement
   protected includeClosedPosition = false;
   protected internalColumnConfigs: ColumnConfig[] = [];
   private subscriptionRequestFromChart?: Subscription;
+
+  /** Columns describing the instrument itself, which are the same for every part of a split position. */
+  private static readonly INSTRUMENT_FIELDS = [
+    'security.name',
+    AppSettings.SECURITY.toLowerCase(),
+    'security.distribution',
+    'security.isin',
+    'security.tickerSymbol',
+    'companyLogo',
+    'accountUnits'
+  ];
+  /** Names the portfolio of a position, or how many hold it. Visible only when the report joins portfolios. */
+  private portfolioColumn?: ColumnConfig;
+  /** Whether the user wants the portfolio column where it is offered. */
+  private portfolioColumnWanted = true;
+  /** The columns every holdings report has, without those only one report adds. */
+  private commonFields: ColumnConfig[] = [];
 
   readonly dataLoading = signal(false);
   constructor() {
@@ -634,11 +654,113 @@ export abstract class SecurityaccountBaseTable extends TableConfigBase implement
 
     this.securityaccountGroupBase.extendColumns(this.internalColumnConfigs);
     this.fields.filter((cc) => cc.dataType === DataType.Numeric).map((cc) => (cc.templateName = 'greenRed'));
+    this.commonFields = [...this.fields];
     this.addReportColumns();
     // Each grouping has its own set of columns and therefore its own saved visibility and number of fixed columns
     this.readTableDefinition(
       AppSettings.SECURITYACCOUNT_TABLE_SETTINGS_STORE + '_' + this.securityaccountGroupBase.defaultGroup
     );
+    this.insertPortfolioColumn();
+  }
+
+  /**
+   * Inserts the portfolio column behind the units. The reports of client, portfolio and security account share their
+   * saved column settings, which a column existing in only one of them would invalidate. It is therefore inserted after
+   * the settings were read, and its visibility is saved apart from them.
+   */
+  private insertPortfolioColumn(): void {
+    this.portfolioColumn = this.insertColumn(
+      this.fields.findIndex((field) => field.field === 'units') + 1,
+      DataType.String,
+      'accountUnits',
+      'PORTFOLIO',
+      false,
+      false,
+      { width: 100, templateName: 'positionSplit', fieldValueFN: this.getPortfolioText.bind(this) }
+    );
+  }
+
+  /** Offers the portfolio column when the loaded positions lie in more than one portfolio or security account. */
+  private updatePortfolioColumn(): void {
+    if (this.portfolioColumn) {
+      const accounts = (this.securityPositionAll ?? []).flatMap((position) => position.accountUnits ?? []);
+      const offered = new Set(accounts.map((account) => account.idSecurityaccount)).size > 1;
+      this.portfolioColumn.changeVisibility = offered;
+      this.portfolioColumn.visible = offered && this.portfolioColumnWanted;
+    }
+  }
+
+  protected override writeExtraTableSettings(key: string): void {
+    super.writeExtraTableSettings(key);
+    if (this.portfolioColumn?.changeVisibility) {
+      this.portfolioColumnWanted = this.portfolioColumn.visible;
+      this.usersettingsService.saveSingleValue(key + '.portfolio', this.portfolioColumnWanted);
+    }
+  }
+
+  protected override readExtraTableSettings(key: string): void {
+    super.readExtraTableSettings(key);
+    this.portfolioColumnWanted = this.usersettingsService.readSingleValue(key + '.portfolio') ?? true;
+  }
+
+  /** Name of the only portfolio holding the position, otherwise the number of portfolios or security accounts. */
+  private getPortfolioText(position: SecurityPositionSummary): string {
+    const holders = getHolders(position);
+    if (holders.length <= 1) {
+      return holders[0]?.portfolioName ?? '';
+    }
+    const portfolios = countPortfolios(holders);
+    return portfolios > 1
+      ? this.translateService.instant('POSITION_SPLIT_PORTFOLIOS', { count: portfolios })
+      : this.translateService.instant('POSITION_SPLIT_ACCOUNTS', { count: holders.length });
+  }
+
+  /** Whether more than one security account holds the position, so that it can be split. */
+  isPositionSplit(position: SecurityPositionSummary): boolean {
+    return getHolders(position).length > 1;
+  }
+
+  /** One line per security account holding the position, with its units. */
+  getPositionSplitTooltip(position: SecurityPositionSummary): string {
+    const holders = getHolders(position);
+    const nameAccounts = holders.length > countPortfolios(holders);
+    const unitsField = this.requireColumnConfigByField('units');
+    return holders
+      .map((holder) => {
+        const name = nameAccounts ? `${holder.portfolioName} / ${holder.securityaccountName}` : holder.portfolioName;
+        return `${name}: ${this.getValueByPath(holder, unitsField) ?? 0}`;
+      })
+      .join('\n');
+  }
+
+  /** Shows the position split by portfolio with the visible columns of this report. */
+  openPositionSplit(position: SecurityPositionSummary): void {
+    const groups = this.getSplitReportGroups();
+    const data: PositionSplitDialogData = {
+      position,
+      untilDate: this.untilDate,
+      portfolioReportGroup: groups.portfolio,
+      accountReportGroup: groups.account,
+      fields: this.commonFields.filter(
+        (field) => field.visible && !SecurityaccountBaseTable.INSTRUMENT_FIELDS.includes(field.field)
+      )
+    };
+    import('./position-split-dialog.component').then((m) =>
+      this.injector.get(DialogService).open(m.PositionSplitDialogComponent, {
+        header: `${this.translateService.instant('POSITION_SPLIT')}: ${position.security.name}`,
+        width: 'min(1500px, 95vw)',
+        modal: true,
+        closable: true,
+        closeOnEscape: true,
+        data
+      })
+    );
+  }
+
+  /** Groupings under which the reports of a single portfolio and a single security account are requested. */
+  protected getSplitReportGroups(): { portfolio: string; account: string } {
+    const group = this.securityaccountGroupBase.defaultGroup;
+    return { portfolio: group, account: group };
   }
 
   /**
@@ -699,6 +821,7 @@ export abstract class SecurityaccountBaseTable extends TableConfigBase implement
     this.securityPositionSummary = data;
     this.securityPositionAll = [];
     this.transformToFlatArray(this.securityPositionSummary);
+    this.updatePortfolioColumn();
     // The reports keep their positions in plain fields shared by one template; a load marks the view
     this.notifyViewChanged();
   }
