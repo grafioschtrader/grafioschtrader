@@ -165,9 +165,11 @@ if ! grep -Eqs '^[[:space:]]*server\.address[[:space:]]*[=:][[:space:]]*[^[:spac
     "$builddir/$GT_PROF_PATH/$GT_PROF" "$builddir/$GT_PROF_PATH/$GT_PROF_PROD" &&
   ! grep -Eqs '^[^#]*(server\.address|SERVER_ADDRESS)=[^[:space:]]' ~/grafioschtrader.sh; then
   echo "WARNING: server.address is not set: the HTTP port of GT may be reachable from the network, past the web server."
-  echo "WARNING: If the web server runs on this host, add this line to $builddir/$GT_PROF_PATH/$GT_PROF_PROD"
-  echo "WARNING:   server.address=127.0.0.1"
-  echo "WARNING: and run ./gtupbackend.sh. To keep the port open on purpose, set server.address=0.0.0.0 instead."
+  echo "WARNING: If the web server runs on this host, add the following after the JAR name in ~/grafioschtrader.sh"
+  echo "WARNING:   --server.address=127.0.0.1"
+  echo "WARNING: and restart the service: sudo systemctl stop grafioschtrader.service, then start instead of stop."
+  echo "WARNING: Or add the line server.address=127.0.0.1 to $builddir/$GT_PROF_PATH/$GT_PROF_PROD"
+  echo "WARNING: and run ./gtupbackend.sh. To keep the port open on purpose, use 0.0.0.0 instead of 127.0.0.1."
   echo "WARNING: See https://github.com/grafioschtrader/grafioschtrader/wiki/Updating-GT"
 fi
 exit $update_status
