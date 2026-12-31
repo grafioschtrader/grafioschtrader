@@ -75,6 +75,18 @@ public interface TaskDataChangeJpaRepository extends JpaRepository<TaskDataChang
       byte progressStateType);
 
   /**
+   * Whether a task without an entity ID is in the given state, told apart by the additional information of the task. A
+   * task type that runs in different modes without an entity uses it to find only the tasks of the wanted mode.
+   *
+   * @param idTask            the task type value
+   * @param oldValueString    the additional information, or null for the tasks without any
+   * @param progressStateType the progress state, normally waiting
+   * @return true when at least one such task exists
+   */
+  boolean existsByIdTaskAndIdEntityIsNullAndOldValueStringAndProgressStateType(byte idTask, String oldValueString,
+      byte progressStateType);
+
+  /**
    * The latest task of a type for each of the given entities. A task that is enqueued on request tells the state of its
    * entity this way, without a state of its own there.
    *

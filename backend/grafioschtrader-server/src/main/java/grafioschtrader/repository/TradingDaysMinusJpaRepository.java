@@ -1,6 +1,7 @@
 package grafioschtrader.repository;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 
@@ -71,6 +72,18 @@ public interface TradingDaysMinusJpaRepository
       DELETE FROM TradingDaysMinus t
       WHERE t.tradingDaysMinusKey.idStockexchange = ?1 AND t.createType <> 5""")
   void deleteDerivedByStockexchange(Integer idStockexchange);
+
+  /**
+   * Deletes the derived non trading days of all stock exchanges on the given dates, leaving the user created entries
+   * ({@code create_type = 5}) untouched. A date that leaves the global calendar is no trading day anywhere, and the
+   * foreign key to {@code trading_days_plus} would refuse its removal while an exchange still lists it as closed.
+   *
+   * @param dates the dates that leave the global calendar, not empty
+   */
+  @Transactional
+  @Modifying
+  @Query("DELETE FROM TradingDaysMinus t WHERE t.createType <> 5 AND t.tradingDaysMinusKey.tradingDateMinus IN ?1")
+  void deleteDerivedByDates(Collection<LocalDate> dates);
 
   /**
    * Returns the dates in the given range on which the stock exchange has a user created non trading day
