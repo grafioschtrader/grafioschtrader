@@ -7,6 +7,8 @@ import java.util.SortedMap;
 import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.BiFunction;
+import java.util.stream.Collectors;
 
 /**
  * The complete set of holiday rules from which the closures of a stock exchange are calculated.
@@ -38,6 +40,18 @@ public class HolidayRuleSet {
   private List<LocalDate> openDates = new ArrayList<>();
 
   /**
+   * What closes an exchange on a date.
+   *
+   * @param ruleName name of the rule, for a date of {@link #additionalClosures} {@link #EXPLICIT_CLOSURE}
+   * @param type     type of the rule, null for a date of {@link #additionalClosures}
+   */
+  public record ClosureSource(String ruleName, HolidayRuleType type) {
+  }
+
+  /** Stands for the name of a rule at a date that is listed in {@link #additionalClosures}. */
+  public static final String EXPLICIT_CLOSURE = "ExplicitClosure";
+
+  /**
    * Returns the dates on which the exchange is closed in the given year, excluding weekends and half days.
    *
    * @param year the year for which the closures are wanted
@@ -63,8 +77,62 @@ public class HolidayRuleSet {
   }
 
   /**
-   * Returns the closures of the given year together with the name of the rule that produced each one. The comparison
-   * report uses the names to explain why a date was expected to be a closure.
+   * Returns the closures of a period together with everything that produced each one.
+   *
+   * <p>
+   * An observance or an Easter offset can move a holiday into the neighbouring year. Such a date counts when its own
+   * year or the year of the holiday is authoritative: the exchange publishes the observed day in the list of either
+   * year. Years outside the authoritative range contribute nothing else and cause no exception.
+   * </p>
+   *
+   * @param from first day, inclusive
+   * @param to   last day, inclusive
+   * @return map from closure date to its sources, at least one each, in ascending date order, never null
+   */
+  public SortedMap<LocalDate, List<ClosureSource>> closures(LocalDate from, LocalDate to) {
+    SortedMap<LocalDate, List<ClosureSource>> result = resolveRules(from, to, HolidayRule::resolve);
+    openDates.forEach(result::remove);
+    additionalClosures.stream().filter(date -> isWithin(date, from, to) && isAuthoritativeForYear(date.getYear()))
+        .forEach(date -> result.computeIfAbsent(date, _ -> new ArrayList<>())
+            .add(new ClosureSource(EXPLICIT_CLOSURE, null)));
+    return result;
+  }
+
+  /**
+   * Returns the days of a period on which the exchange only shortens its trading hours. The years count as in
+   * {@link #closures(LocalDate, LocalDate)}.
+   *
+   * @param from first day, inclusive
+   * @param to   last day, inclusive
+   * @return map from date to the rules that shorten it, in ascending date order, never null
+   */
+  public SortedMap<LocalDate, List<ClosureSource>> halfDays(LocalDate from, LocalDate to) {
+    return resolveRules(from, to, (rule, year) -> rule.isHalfDay() ? rule.resolveIgnoringHalfDayFlag(year) : List.of());
+  }
+
+  private SortedMap<LocalDate, List<ClosureSource>> resolveRules(LocalDate from, LocalDate to,
+      BiFunction<HolidayRule, Integer, List<LocalDate>> resolver) {
+    SortedMap<LocalDate, List<ClosureSource>> result = new TreeMap<>();
+    for (HolidayRule rule : rules) {
+      ClosureSource source = new ClosureSource(rule.getName(), rule.getType());
+      // One year more on both sides for the holidays that are moved across New Year
+      for (int year = from.getYear() - 1; year <= to.getYear() + 1; year++) {
+        boolean authoritative = isAuthoritativeForYear(year);
+        resolver.apply(rule, year).stream()
+            .filter(date -> isWithin(date, from, to) && (authoritative || isAuthoritativeForYear(date.getYear())))
+            .forEach(date -> result.computeIfAbsent(date, _ -> new ArrayList<>()).add(source));
+      }
+    }
+    return result;
+  }
+
+  private static boolean isWithin(LocalDate date, LocalDate from, LocalDate to) {
+    return !date.isBefore(from) && !date.isAfter(to);
+  }
+
+  /**
+   * Returns the closures that fall into the given year together with the name of the rule that produced each one. The
+   * comparison report uses the names to explain why a date was expected to be a closure.
    *
    * <p>
    * When two rules resolve to the same date -- which happens for instance when a fixed national day coincides with an
@@ -77,16 +145,7 @@ public class HolidayRuleSet {
    */
   public SortedMap<LocalDate, String> closuresWithRuleName(int year) {
     requireAuthoritativeCoverage(year);
-    SortedMap<LocalDate, String> result = new TreeMap<>();
-    for (HolidayRule rule : rules) {
-      for (LocalDate date : rule.resolve(year)) {
-        result.merge(date, rule.getName(), (existing, added) -> existing + "/" + added);
-      }
-    }
-    openDates.stream().filter(date -> date.getYear() == year).forEach(result::remove);
-    additionalClosures.stream().filter(date -> date.getYear() == year)
-        .forEach(date -> result.merge(date, "ExplicitClosure", (existing, added) -> existing + "/" + added));
-    return result;
+    return joinNames(closures(LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31)));
   }
 
   /**
@@ -99,15 +158,13 @@ public class HolidayRuleSet {
    */
   public SortedMap<LocalDate, String> halfDaysWithRuleName(int year) {
     requireAuthoritativeCoverage(year);
+    return joinNames(halfDays(LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31)));
+  }
+
+  private static SortedMap<LocalDate, String> joinNames(SortedMap<LocalDate, List<ClosureSource>> sources) {
     SortedMap<LocalDate, String> result = new TreeMap<>();
-    for (HolidayRule rule : rules) {
-      if (!rule.isHalfDay()) {
-        continue;
-      }
-      for (LocalDate date : rule.resolveIgnoringHalfDayFlag(year)) {
-        result.merge(date, rule.getName(), (existing, added) -> existing + "/" + added);
-      }
-    }
+    sources.forEach((date, closedBy) -> result.put(date,
+        closedBy.stream().map(ClosureSource::ruleName).collect(Collectors.joining("/"))));
     return result;
   }
 
@@ -151,6 +208,11 @@ public class HolidayRuleSet {
   public boolean isAuthoritativeForYear(int year) {
     return (authoritativeFrom == null || year >= authoritativeFrom)
         && (authoritativeThrough == null || year <= authoritativeThrough);
+  }
+
+  /** Whether no year is left between the authoritative bounds, which happens when a child follows after its parent. */
+  public boolean isRangeEmpty() {
+    return authoritativeFrom != null && authoritativeThrough != null && authoritativeFrom > authoritativeThrough;
   }
 
   private void requireAuthoritativeCoverage(int year) {

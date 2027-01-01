@@ -4,11 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.SortedSet;
+import java.util.TreeSet;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -16,14 +20,19 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.test.context.ActiveProfiles;
 
 import grafioschtrader.GlobalConstants;
 import grafioschtrader.calendar.rule.EasterCalculator;
 import grafioschtrader.calendar.rule.HolidayRuleSet;
+import grafioschtrader.calendar.rule.HolidayRuleSetYamlParser;
+import grafioschtrader.calendar.rule.RuleSetHierarchy;
 import grafioschtrader.entities.TradingCalendarRuleSet;
 import grafioschtrader.repository.TradingCalendarRuleSetJpaRepository;
 import grafioschtrader.test.start.GTforTest;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Known-answer tests for the holiday rule engine and for the rule sets seeded into {@code trading_calendar_rule_set}.
@@ -177,8 +186,9 @@ class HolidayRuleEngineTest {
    * global calendar does not contain it.
    */
   @ParameterizedTest(name = "{0}")
-  @CsvSource({ "XSHG, 01-01 02-05 02-08 02-09 02-10 02-11 02-12 04-05 05-03 05-04 05-05 06-09 09-15"
-      + " 10-01 10-04 10-05 10-06 10-07",
+  @CsvSource({
+      "XSHG, 01-01 02-05 02-08 02-09 02-10 02-11 02-12 04-05 05-03 05-04 05-05 06-09 09-15"
+          + " 10-01 10-04 10-05 10-06 10-07",
       "XSHE, 01-01 02-05 02-08 02-09 02-10 02-11 02-12 04-05 05-03 05-04 05-05 06-09 09-15"
           + " 10-01 10-04 10-05 10-06 10-07",
       "XBOM, 01-26 03-10 03-22 03-26 04-14 04-15 04-19 05-17 06-16 10-29",
@@ -298,6 +308,52 @@ class HolidayRuleEngineTest {
       assertThat(tradingCalendarRuleSetJpaRepository.getResolvedRuleSet(entity.getIdTradingCalendarRuleSet())
           .closureDatesForYear(2026)).as("rule set %s produced no closure in 2026", entity.getName()).isNotEmpty();
     }
+  }
+
+  /**
+   * The calendar of an exchange was calculated year by year before, with the corrections of each year alone. The
+   * calculation over a period may only differ where a holiday is moved across New Year, and no delivered set holds such
+   * a case. Three sets reach the test database in other test phases and come from the same file.
+   */
+  @Test
+  @DisplayName("All delivered rule sets give the same closures over a period as year by year")
+  void periodEqualsSingleYearsTest() throws IOException {
+    Map<String, TradingCalendarRuleSet> byMic = new HashMap<>();
+    tradingCalendarRuleSetJpaRepository.findAll().stream().filter(ruleSet -> ruleSet.getMic() != null)
+        .forEach(ruleSet -> byMic.put(ruleSet.getMic(), ruleSet));
+    JsonNode delivered = JsonMapper.shared()
+        .readTree(new ClassPathResource("testdata/generated/trading_calendar_rule_set.json").getInputStream());
+    assertThat(delivered).hasSize(76);
+    RuleSetHierarchy hierarchy = new RuleSetHierarchy(byMic.values());
+    LocalDate from = LocalDate.of(2000, 1, 1);
+    LocalDate to = LocalDate.of(2030, 12, 31);
+    for (JsonNode seed : delivered) {
+      String mic = seed.get("mic").asString();
+      TradingCalendarRuleSet stored = byMic.get(mic);
+      if (stored == null) {
+        assertThat(mic).isIn("XASX", "XMAD", "XVIE");
+        assertThat(seed.get("extendsName").isNull()).isTrue();
+      }
+      HolidayRuleSet ruleSet = stored == null ? HolidayRuleSetYamlParser.parse(seed.get("ruleYaml").asString())
+          : hierarchy.resolve(stored.getId());
+      assertThat(ruleSet.closures(from, to).keySet()).as(mic).isNotEmpty()
+          .containsExactlyElementsOf(closuresYearByYear(ruleSet, from, to));
+    }
+  }
+
+  private static SortedSet<LocalDate> closuresYearByYear(HolidayRuleSet ruleSet, LocalDate from, LocalDate to) {
+    SortedSet<LocalDate> closures = new TreeSet<>();
+    for (int year = from.getYear(); year <= to.getYear(); year++) {
+      if (ruleSet.isAuthoritativeForYear(year)) {
+        int evaluated = year;
+        SortedSet<LocalDate> ofYear = new TreeSet<>();
+        ruleSet.getRules().forEach(rule -> ofYear.addAll(rule.resolve(evaluated)));
+        ofYear.removeIf(date -> date.getYear() == evaluated && ruleSet.getOpenDates().contains(date));
+        ruleSet.getAdditionalClosures().stream().filter(date -> date.getYear() == evaluated).forEach(ofYear::add);
+        ofYear.stream().filter(date -> !date.isBefore(from) && !date.isAfter(to)).forEach(closures::add);
+      }
+    }
+    return closures;
   }
 
   /**

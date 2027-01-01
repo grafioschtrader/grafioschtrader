@@ -63,7 +63,8 @@ public class TradingCalendarRuleSet extends Auditable implements Serializable {
   @Schema(description = """
       Optional reference to a rule set whose rules apply here as well. The rules of the referenced set are evaluated
       first and this set's own rules are appended, so a deviation can add a closure the referenced set does not have.
-      A deviation that has to remove an inherited closure expresses this with a validTo on the inherited rule.""")
+      Single dates of an inherited rule are cancelled with openDates of this set. A set that deviates permanently needs
+      its own rules instead of the reference.""")
   @Column(name = "id_extends_rule_set")
   @PropertyAlwaysUpdatable
   private Integer idExtendsRuleSet;

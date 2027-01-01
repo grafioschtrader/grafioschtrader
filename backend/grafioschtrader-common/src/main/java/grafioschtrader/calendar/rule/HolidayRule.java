@@ -2,6 +2,8 @@ package grafioschtrader.calendar.rule;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.Month;
+import java.time.Year;
 import java.time.chrono.HijrahChronology;
 import java.time.chrono.HijrahDate;
 import java.time.temporal.ChronoField;
@@ -32,6 +34,8 @@ import java.util.List;
  * </p>
  */
 public class HolidayRule {
+
+  private static final int MAX_HIJRI_DAY = 30;
 
   /** Descriptive name of the holiday, used only for diagnostics and in the comparison report. */
   private String name;
@@ -131,15 +135,20 @@ public class HolidayRule {
     return (validFrom == null || year >= validFrom) && (validTo == null || year <= validTo);
   }
 
+  /** 29 February exists in leap years only; in the others the exchange has no such holiday. */
   private List<LocalDate> resolveFixed(int year) {
+    if (day > Month.of(month).length(Year.isLeap(year))) {
+      return List.of();
+    }
     return List.of(observance.apply(LocalDate.of(year, month, day)));
   }
 
+  /** Not every month has a fifth weekday of a kind; the adjuster would then return one of the next month. */
   private List<LocalDate> resolveNthWeekday(int year) {
     LocalDate firstOfMonth = LocalDate.of(year, month, 1);
     LocalDate resolvedDate = nth == -1 ? firstOfMonth.with(TemporalAdjusters.lastInMonth(dayOfWeek))
         : firstOfMonth.with(TemporalAdjusters.dayOfWeekInMonth(nth, dayOfWeek));
-    return List.of(resolvedDate);
+    return resolvedDate.getMonthValue() == month ? List.of(resolvedDate) : List.of();
   }
 
   private List<LocalDate> resolveWeekly(int year) {
@@ -194,21 +203,30 @@ public class HolidayRule {
   }
 
   /**
-   * Checks that the fields required by this rule's {@link #type} are present, so that a malformed YAML file fails at
-   * load time with a clear message instead of producing a silently wrong calendar.
+   * Checks that the fields required by this rule's {@link #type} are present and can describe a date, so that a
+   * malformed YAML file fails at load time with a clear message instead of producing a silently wrong calendar.
    *
-   * @throws IllegalStateException when a required field is missing
+   * @throws IllegalStateException when a required field is missing or describes no possible date
    */
   public void validate() {
     require(type != null, "type is required");
     require(name != null && !name.isBlank(), "name is required");
     switch (type) {
-    case FIXED -> require(month != null && day != null, "month and day are required for FIXED");
-    case NTH_WEEKDAY -> require(month != null && nth != null && dayOfWeek != null,
-        "month, nth and dayOfWeek are required for NTH_WEEKDAY");
+    case FIXED -> {
+      require(month != null && day != null, "month and day are required for FIXED");
+      require(day <= Month.of(month).maxLength(), "day " + day + " does not exist in month " + month);
+    }
+    case NTH_WEEKDAY -> {
+      require(month != null && nth != null && dayOfWeek != null,
+          "month, nth and dayOfWeek are required for NTH_WEEKDAY");
+      require(nth != 0, "nth must be 1 to 5, or -1 for the last weekday of the month");
+    }
     case WEEKLY -> require(dayOfWeek != null, "dayOfWeek is required for WEEKLY");
     case EASTER_RELATIVE, ORTHODOX_EASTER_RELATIVE -> require(offset != null, "offset is required for " + type);
-    case HIJRI -> require(month != null && day != null, "month and day are required for HIJRI");
+    case HIJRI -> {
+      require(month != null && day != null, "month and day are required for HIJRI");
+      require(day <= MAX_HIJRI_DAY, "an Islamic month has at most " + MAX_HIJRI_DAY + " days");
+    }
     case EXPLICIT_DATES -> require(!dates.isEmpty(), "dates must not be empty for EXPLICIT_DATES");
     }
     require(validFrom == null || validTo == null || validFrom <= validTo, "validFrom must not be after validTo");

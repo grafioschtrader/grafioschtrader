@@ -22,6 +22,7 @@ import grafiosch.dto.ValueKeyHtmlSelectOptions;
 import grafiosch.rest.UpdateCreateDeleteAuditResource;
 import grafiosch.rest.UpdateCreateJpaRepository;
 import grafioschtrader.entities.TradingCalendarRuleSet;
+import grafioschtrader.repository.RuleSetViolation;
 import grafioschtrader.repository.TradingCalendarRuleSetJpaRepository;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -76,6 +77,15 @@ public class TradingCalendarRuleSetResource extends UpdateCreateDeleteAuditResou
     return new ResponseEntity<>(
         tradingCalendarRuleSetJpaRepository.previewClosures(idTradingCalendarRuleSet, ruleYaml, evaluatedYear),
         HttpStatus.OK);
+  }
+
+  /** Otherwise an invalid rule set would only fail for the one who accepts the request. */
+  @Override
+  protected void validateBeforeProposal(TradingCalendarRuleSet entity) {
+    List<RuleSetViolation> violations = tradingCalendarRuleSetJpaRepository.findViolations(entity, entity.getId());
+    if (!violations.isEmpty()) {
+      throw violations.getFirst().toException();
+    }
   }
 
   @Override

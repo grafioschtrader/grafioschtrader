@@ -2,6 +2,7 @@ package grafioschtrader.repository;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.SortedMap;
 
 import grafiosch.dto.ValueKeyHtmlSelectOptions;
@@ -40,6 +41,24 @@ public interface TradingCalendarRuleSetJpaRepositoryCustom extends BaseRepositor
    * @return the effective rule set, ready to produce closures
    */
   HolidayRuleSet getResolvedRuleSet(Integer idTradingCalendarRuleSet);
+
+  /**
+   * Returns a rule set together with every rule set that transitively extends it. These are the sets whose closures
+   * change with the rules of the first one.
+   *
+   * @param idTradingCalendarRuleSet the rule set
+   * @return the ids including the given one
+   */
+  Set<Integer> getRuleSetWithDescendants(Integer idTradingCalendarRuleSet);
+
+  /**
+   * Checks whether a rule set could be saved, without saving it. Saving and a data change request apply the same rules.
+   *
+   * @param ruleSet  the rule set to check, with the id of the stored one it replaces
+   * @param idStored the stored rule set it replaces, null for a new one
+   * @return everything that is wrong, only the errors of the YAML when it is malformed; empty when it can be saved
+   */
+  List<RuleSetViolation> findViolations(TradingCalendarRuleSet ruleSet, Integer idStored);
 
   /**
    * Resolves a rule set and returns the closures of one year together with the name of the rule that produced each one.

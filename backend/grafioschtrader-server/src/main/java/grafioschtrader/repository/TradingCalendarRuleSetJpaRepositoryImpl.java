@@ -1,19 +1,18 @@
 package grafioschtrader.repository;
 
 import java.lang.annotation.Annotation;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 
+import org.apache.commons.lang3.SerializationUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import grafiosch.dto.ValueKeyHtmlSelectOptions;
@@ -25,9 +24,10 @@ import grafiosch.repository.TaskDataChangeJpaRepository;
 import grafiosch.types.ProgressStateType;
 import grafiosch.types.TaskDataExecPriority;
 import grafioschtrader.calendar.rule.HolidayRuleSet;
-import grafioschtrader.calendar.rule.HolidayRuleSetResolver;
 import grafioschtrader.calendar.rule.HolidayRuleSetYamlParser;
+import grafioschtrader.calendar.rule.RuleSetHierarchy;
 import grafioschtrader.entities.TradingCalendarRuleSet;
+import grafioschtrader.repository.RuleSetViolation.Type;
 import grafioschtrader.repository.TradingCalendarRuleSetJpaRepository.IdRuleSetUsage;
 import grafioschtrader.service.TradingCalendarRuleYamlValidator;
 import grafioschtrader.types.TaskTypeExtended;
@@ -48,7 +48,7 @@ public class TradingCalendarRuleSetJpaRepositoryImpl extends BaseRepositoryImpl<
   public TradingCalendarRuleSet saveOnlyAttributes(TradingCalendarRuleSet ruleSet,
       TradingCalendarRuleSet existingEntity, final Set<Class<? extends Annotation>> updatePropertyLevelClasses)
       throws Exception {
-    validateRuleSet(ruleSet, existingEntity);
+    validateRuleSet(ruleSet, existingEntity == null ? null : existingEntity.getId());
     // Read the previous closure-affecting fields before the save overwrites the existing entity.
     String oldRuleYaml = existingEntity == null ? null : existingEntity.getRuleYaml();
     Integer oldExtends = existingEntity == null ? null : existingEntity.getIdExtendsRuleSet();
@@ -90,54 +90,67 @@ public class TradingCalendarRuleSetJpaRepositoryImpl extends BaseRepositoryImpl<
    * Rejects a rule set that cannot produce a usable calendar. This runs on every persisting path, not only on the REST
    * update, because a broken rule set would otherwise surface much later as a silently wrong trading calendar.
    */
-  private void validateRuleSet(TradingCalendarRuleSet ruleSet, TradingCalendarRuleSet existingEntity) {
-    List<String> yamlErrors = tradingCalendarRuleYamlValidator.validate(ruleSet.getRuleYaml());
-    if (!yamlErrors.isEmpty()) {
-      throw new DataViolationException("rule.yaml", "gt.calendar.rule.yaml.invalid",
-          new Object[] { String.join("; ", yamlErrors) });
-    }
-
-    HolidayRuleSet parsed = HolidayRuleSetYamlParser.parse(ruleSet.getRuleYaml());
-    if (parsed.isEmpty() && ruleSet.getIdExtendsRuleSet() == null) {
-      throw new DataViolationException("rule.yaml", "gt.calendar.rule.empty", null);
-    }
-
-    Integer id = existingEntity == null ? null : existingEntity.getId();
-    if (ruleSet.getIdExtendsRuleSet() != null) {
-      if (ruleSet.getIdExtendsRuleSet().equals(id)) {
-        throw new DataViolationException("id.extends.rule.set", "gt.calendar.rule.cycle", null);
-      }
-      requireNoCycle(id, ruleSet.getIdExtendsRuleSet());
-    }
-
-    if (ruleSet.getMic() != null) {
-      Optional<TradingCalendarRuleSet> other = tradingCalendarRuleSetJpaRepository.findByMic(ruleSet.getMic());
-      if (other.isPresent() && !other.get().getId().equals(id)) {
-        throw new DataViolationException("mic", "gt.calendar.rule.mic.duplicate",
-            new Object[] { ruleSet.getMic(), other.get().getName() });
-      }
-    }
-
-    Optional<TradingCalendarRuleSet> sameName = tradingCalendarRuleSetJpaRepository.findByName(ruleSet.getName());
-    if (sameName.isPresent() && !sameName.get().getId().equals(id)) {
-      throw new DataViolationException("name", "gt.calendar.rule.name.duplicate", new Object[] { ruleSet.getName() });
+  private void validateRuleSet(TradingCalendarRuleSet ruleSet, Integer idStored) {
+    List<RuleSetViolation> violations = findViolations(ruleSet, idStored);
+    if (!violations.isEmpty()) {
+      throw violations.getFirst().toException();
     }
   }
 
-  /**
-   * Walks the chain of extended rule sets and refuses one that leads back to the set being saved. Without this an
-   * inheritance cycle would make every calendar calculation of the involved sets recurse until the stack overflows.
-   */
-  private void requireNoCycle(Integer idOfSavedSet, Integer idParent) {
-    Set<Integer> visited = new HashSet<>();
-    Integer current = idParent;
-    while (current != null) {
-      if (current.equals(idOfSavedSet) || !visited.add(current)) {
-        throw new DataViolationException("id.extends.rule.set", "gt.calendar.rule.cycle", null);
-      }
-      current = tradingCalendarRuleSetJpaRepository.findById(current).map(TradingCalendarRuleSet::getIdExtendsRuleSet)
-          .orElse(null);
+  @Override
+  public List<RuleSetViolation> findViolations(TradingCalendarRuleSet ruleSet, Integer idStored) {
+    List<String> yamlErrors = tradingCalendarRuleYamlValidator.validate(ruleSet.getRuleYaml());
+    if (!yamlErrors.isEmpty()) {
+      return List.of(new RuleSetViolation(Type.YAML_INVALID, "rule.yaml", "gt.calendar.rule.yaml.invalid", null,
+          String.join("; ", yamlErrors)));
     }
+    List<RuleSetViolation> violations = new ArrayList<>();
+    if (ruleSet.getIdExtendsRuleSet() == null && HolidayRuleSetYamlParser.parse(ruleSet.getRuleYaml()).isEmpty()) {
+      violations.add(new RuleSetViolation(Type.RULE_SET_EMPTY, "rule.yaml", "gt.calendar.rule.empty", null));
+    }
+    addHierarchyViolations(ruleSet, idStored, violations);
+    addDuplicateViolations(ruleSet, idStored, violations);
+    return violations;
+  }
+
+  /**
+   * An inheritance cycle would make every calendar calculation of the involved sets recurse until the stack overflows.
+   * An empty range gives a set without any closure, because a child can narrow the range of its parent but never extend
+   * it. That also concerns the sets below the changed one.
+   */
+  private void addHierarchyViolations(TradingCalendarRuleSet ruleSet, Integer idStored,
+      List<RuleSetViolation> violations) {
+    RuleSetHierarchy stored = new RuleSetHierarchy(tradingCalendarRuleSetJpaRepository.findAll());
+    RuleSetHierarchy changed = stored.with(ruleSet);
+    if (changed.isCyclic(idStored)) {
+      violations
+          .add(new RuleSetViolation(Type.INHERITANCE_CYCLE, "id.extends.rule.set", "gt.calendar.rule.cycle", null));
+      return;
+    }
+    if (changed.isParentMissing(idStored)) {
+      violations.add(
+          new RuleSetViolation(Type.PARENT_UNKNOWN, "id.extends.rule.set", "gt.calendar.rule.parent.unknown", null));
+      return;
+    }
+    for (Integer id : changed.withDescendants(idStored)) {
+      boolean own = Objects.equals(id, idStored);
+      if (changed.resolve(id).isRangeEmpty() && (own || !stored.resolve(id).isRangeEmpty())) {
+        violations.add(new RuleSetViolation(Type.RANGE_EMPTY, "rule.yaml", "gt.calendar.rule.range.empty",
+            own ? null : id, changed.get(id).getName()));
+      }
+    }
+  }
+
+  private void addDuplicateViolations(TradingCalendarRuleSet ruleSet, Integer idStored,
+      List<RuleSetViolation> violations) {
+    if (ruleSet.getMic() != null) {
+      tradingCalendarRuleSetJpaRepository.findByMic(ruleSet.getMic()).filter(other -> !other.getId().equals(idStored))
+          .ifPresent(other -> violations.add(new RuleSetViolation(Type.MIC_USED, "mic",
+              "gt.calendar.rule.mic.duplicate", other.getId(), ruleSet.getMic(), other.getName())));
+    }
+    tradingCalendarRuleSetJpaRepository.findByName(ruleSet.getName()).filter(other -> !other.getId().equals(idStored))
+        .ifPresent(other -> violations.add(new RuleSetViolation(Type.NAME_USED, "name",
+            "gt.calendar.rule.name.duplicate", other.getId(), ruleSet.getName())));
   }
 
   @Override
@@ -184,37 +197,41 @@ public class TradingCalendarRuleSetJpaRepositoryImpl extends BaseRepositoryImpl<
 
   @Override
   public HolidayRuleSet getResolvedRuleSet(Integer idTradingCalendarRuleSet) {
-    return resolve(idTradingCalendarRuleSet, null, new HashMap<>());
+    return loadWithAncestors(idTradingCalendarRuleSet).resolve(idTradingCalendarRuleSet);
   }
 
-  /**
-   * Resolves a rule set against the chain of sets it extends. The optional {@code overrideYaml} replaces the persisted
-   * text of the requested set only, which lets the editor preview unsaved changes without touching the database.
-   */
-  private HolidayRuleSet resolve(Integer id, String overrideYaml, Map<Integer, HolidayRuleSet> resolved) {
-    HolidayRuleSet already = resolved.get(id);
-    if (already != null) {
-      return already;
+  @Override
+  public Set<Integer> getRuleSetWithDescendants(Integer idTradingCalendarRuleSet) {
+    return new RuleSetHierarchy(tradingCalendarRuleSetJpaRepository.findAll())
+        .withDescendants(idTradingCalendarRuleSet);
+  }
+
+  /** Loads one rule set and the chain of sets it extends, all that is needed to resolve it. */
+  private RuleSetHierarchy loadWithAncestors(Integer idTradingCalendarRuleSet) {
+    Map<Integer, TradingCalendarRuleSet> chain = new HashMap<>();
+    Integer current = idTradingCalendarRuleSet;
+    while (current != null && !chain.containsKey(current)) {
+      TradingCalendarRuleSet ruleSet = tradingCalendarRuleSetJpaRepository.findById(current).orElse(null);
+      if (ruleSet == null) {
+        break;
+      }
+      chain.put(current, ruleSet);
+      current = ruleSet.getIdExtendsRuleSet();
     }
-    TradingCalendarRuleSet entity = tradingCalendarRuleSetJpaRepository.findById(id)
-        .orElseThrow(() -> new IllegalArgumentException("Trading calendar rule set not found: " + id));
-    HolidayRuleSet own = HolidayRuleSetYamlParser.parse(overrideYaml != null ? overrideYaml : entity.getRuleYaml());
-    // A cycle cannot normally exist because saving rejects it, but a marker guards against a chain corrupted
-    // outside the application, which would otherwise recurse until the stack overflows.
-    resolved.put(id, own);
-    HolidayRuleSet effective = entity.getIdExtendsRuleSet() == null ? own
-        : HolidayRuleSetResolver.merge(resolve(entity.getIdExtendsRuleSet(), null, resolved), own);
-    resolved.put(id, effective);
-    return effective;
+    return new RuleSetHierarchy(chain.values());
   }
 
   @Override
   public SortedMap<String, String> previewClosures(Integer idTradingCalendarRuleSet, String ruleYaml, int year) {
-    HolidayRuleSet ruleSet = resolve(idTradingCalendarRuleSet, ruleYaml, new HashMap<>());
-    SortedMap<String, String> closures = new TreeMap<>();
-    for (Map.Entry<LocalDate, String> entry : ruleSet.closuresWithRuleName(year).entrySet()) {
-      closures.put(entry.getKey().toString(), entry.getValue());
+    RuleSetHierarchy hierarchy = loadWithAncestors(idTradingCalendarRuleSet);
+    if (ruleYaml != null && hierarchy.get(idTradingCalendarRuleSet) != null) {
+      TradingCalendarRuleSet unsaved = SerializationUtils.clone(hierarchy.get(idTradingCalendarRuleSet));
+      unsaved.setRuleYaml(ruleYaml);
+      hierarchy = hierarchy.with(unsaved);
     }
+    SortedMap<String, String> closures = new TreeMap<>();
+    hierarchy.resolve(idTradingCalendarRuleSet).closuresWithRuleName(year)
+        .forEach((date, ruleName) -> closures.put(date.toString(), ruleName));
     return closures;
   }
 

@@ -21,9 +21,10 @@ public class HolidayRuleSetResolver {
    * Produces the effective rule set of a child, with the already resolved rules of its parent prepended.
    *
    * <p>
-   * The own rules are appended last so a deviation can add a holiday the parent does not have; a deviation that needs
-   * to <em>remove</em> an inherited holiday expresses this with a {@code validTo} on the parent rule rather than by
-   * subtraction here. The authoritative range narrows to the part both sets can vouch for.
+   * The own rules are appended last so a deviation can add a holiday the parent does not have. An own rule never
+   * replaces an inherited one, not even with the same name. Single dates of an inherited holiday are cancelled with
+   * {@code openDates} of the child; a child that deviates permanently needs its own rules instead of the parent. The
+   * authoritative range narrows to the part both sets can vouch for.
    * </p>
    *
    * <p>

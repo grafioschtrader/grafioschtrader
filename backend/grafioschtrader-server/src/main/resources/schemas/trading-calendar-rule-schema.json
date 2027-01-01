@@ -82,7 +82,7 @@
           "type": "integer",
           "minimum": 1900,
           "maximum": 2100,
-          "description": "Last year in which the closure applies, inclusive. This is also how an inherited rule is switched off from a given year on. Omit when the rule is still in force."
+          "description": "Last year in which the closure applies, inclusive. It limits only this rule: an inherited rule stays in force, its single dates are cancelled with openDates. Omit when the rule is still in force."
         },
         "halfDay": {
           "type": "boolean",
@@ -104,7 +104,7 @@
           "type": "integer",
           "minimum": -1,
           "maximum": 5,
-          "description": "Occurrence of the weekday within the month, 1 to 5, or -1 for the last one. Required for NTH_WEEKDAY."
+          "description": "Occurrence of the weekday within the month, 1 to 5, or -1 for the last one. A month without a fifth such weekday gives no closure. Required for NTH_WEEKDAY."
         },
         "dayOfWeek": {
           "$ref": "#/$defs/dayOfWeek",

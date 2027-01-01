@@ -1,11 +1,9 @@
 package grafioschtrader.task.exec;
 
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -146,34 +144,14 @@ public class CreateStockexchangeTradingDaysMinusByRuleSetTask implements ITask {
    * @param idTradingCalendarRuleSet the rule set that changed
    */
   private void rebuildExchangesOfRuleSet(Integer idTradingCalendarRuleSet) {
-    Set<Integer> affectedRuleSets = collectRuleSetWithDescendants(idTradingCalendarRuleSet);
+    Set<Integer> affectedRuleSets = tradingCalendarRuleSetJpaRepository
+        .getRuleSetWithDescendants(idTradingCalendarRuleSet);
     List<Stockexchange> stockexchanges = stockexchangeJpaRepository.findByIdTradingCalendarRuleSetIn(affectedRuleSets);
     for (Stockexchange stockexchange : stockexchanges) {
       rebuildExchangeGuarded(stockexchange, true);
     }
     log.info("Rebuilt the trading calendars of {} stock exchanges after a change to rule set {}", stockexchanges.size(),
         idTradingCalendarRuleSet);
-  }
-
-  /**
-   * Returns the given rule set together with every rule set that transitively extends it. Loads all rule sets once and
-   * walks the {@code id_extends_rule_set} graph downward, which is cheap for the small number of rule sets.
-   */
-  private Set<Integer> collectRuleSetWithDescendants(Integer idRootRuleSet) {
-    Map<Integer, List<Integer>> childrenByParent = tradingCalendarRuleSetJpaRepository.findAll().stream()
-        .filter(rs -> rs.getIdExtendsRuleSet() != null)
-        .collect(Collectors.groupingBy(TradingCalendarRuleSet::getIdExtendsRuleSet,
-            Collectors.mapping(TradingCalendarRuleSet::getIdTradingCalendarRuleSet, Collectors.toList())));
-
-    Set<Integer> affected = new HashSet<>();
-    List<Integer> pending = new ArrayList<>(List.of(idRootRuleSet));
-    while (!pending.isEmpty()) {
-      Integer current = pending.remove(pending.size() - 1);
-      if (affected.add(current)) {
-        pending.addAll(childrenByParent.getOrDefault(current, List.of()));
-      }
-    }
-    return affected;
   }
 
   private void rebuildExchangeGuarded(Stockexchange stockexchange, boolean fullRebuild) {
@@ -211,7 +189,7 @@ public class CreateStockexchangeTradingDaysMinusByRuleSetTask implements ITask {
 
     HolidayRuleSet ruleSet = tradingCalendarRuleSetJpaRepository
         .getResolvedRuleSet(stockexchange.getIdTradingCalendarRuleSet());
-    Set<LocalDate> closures = resolveClosuresInRange(ruleSet, periodStart, periodEnd);
+    Set<LocalDate> closures = new HashSet<>(ruleSet.closures(periodStart, periodEnd).keySet());
 
     // Only days that are candidate trading days may become non trading days. Global holidays such as 1 January and
     // 25 December are already absent from trading_days_plus, so they drop out here.
@@ -233,24 +211,5 @@ public class CreateStockexchangeTradingDaysMinusByRuleSetTask implements ITask {
     stockexchangeJpaRepository.save(stockexchange);
     log.info("Rebuilt {} rule based non trading days for stock exchange {} between {} and {}", newRows.size(),
         idStockexchange, periodStart, periodEnd);
-  }
-
-  /**
-   * Collects the closure dates of the rule set within the range, skipping the years the set is not authoritative for
-   * (asking for a non authoritative year throws).
-   */
-  private Set<LocalDate> resolveClosuresInRange(HolidayRuleSet ruleSet, LocalDate from, LocalDate to) {
-    Set<LocalDate> closures = new HashSet<>();
-    for (int year = from.getYear(); year <= to.getYear(); year++) {
-      if (!ruleSet.isAuthoritativeForYear(year)) {
-        continue;
-      }
-      for (LocalDate date : ruleSet.closureDatesForYear(year)) {
-        if (!date.isBefore(from) && !date.isAfter(to)) {
-          closures.add(date);
-        }
-      }
-    }
-    return closures;
   }
 }
