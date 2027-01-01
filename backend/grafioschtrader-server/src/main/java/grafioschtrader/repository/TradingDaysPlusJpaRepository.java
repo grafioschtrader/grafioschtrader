@@ -19,6 +19,14 @@ public interface TradingDaysPlusJpaRepository
   List<TradingDaysPlus> findByTradingDateGreaterThanEqual(LocalDate tradingDate);
 
   /**
+   * Returns every day on which trading is possible somewhere, without loading entities.
+   *
+   * @return all days of the global trading calendar
+   */
+  @Query("SELECT t.tradingDate FROM TradingDaysPlus t")
+  Set<LocalDate> findAllTradingDates();
+
+  /**
    * Returns the last possible trading day, which is the end of the period the rule based calendar generator fills up
    * to. Null only when {@code trading_days_plus} is empty.
    *
