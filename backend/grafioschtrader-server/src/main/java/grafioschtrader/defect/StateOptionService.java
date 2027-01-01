@@ -18,6 +18,7 @@ import grafioschtrader.entities.Security;
 import grafioschtrader.repository.BankruptSecurityJpaRepository;
 import grafioschtrader.repository.DividendJpaRepository;
 import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository;
+import grafioschtrader.repository.StockexchangeJpaRepository;
 
 /**
  * Judges what other instances state about defective securities: another stock exchange, that there are no prices any
@@ -31,12 +32,14 @@ class StateOptionService {
   private final SecuritycurrencyDefectJpaRepository defects;
   private final BankruptSecurityJpaRepository bankruptSecurities;
   private final DividendJpaRepository dividends;
+  private final StockexchangeJpaRepository stockexchanges;
 
   StateOptionService(SecuritycurrencyDefectJpaRepository defects, BankruptSecurityJpaRepository bankruptSecurities,
-      DividendJpaRepository dividends) {
+      DividendJpaRepository dividends, StockexchangeJpaRepository stockexchanges) {
     this.defects = defects;
     this.bankruptSecurities = bankruptSecurities;
     this.dividends = dividends;
+    this.stockexchanges = stockexchanges;
   }
 
   /**
@@ -66,7 +69,7 @@ class StateOptionService {
     Map<Integer, StateOptions> options = new HashMap<>();
     defective.forEach((security, ofSecurity) -> {
       Integer id = security.getIdSecuritycurrency();
-      if (searched.contains(id) && results.get(id).base().isUnchanged(security, lastPrices.get(id))) {
+      if (searched.contains(id) && isUnchanged(security, results.get(id), lastPrices.get(id))) {
         StateOptions found = options(security, ofSecurity, results.get(id), lastPrices.get(id), lastDividends.get(id),
             !marked.contains(id) && !ends.containsKey(id), today);
         if (!found.isEmpty()) {
@@ -77,6 +80,12 @@ class StateOptionService {
     return options;
   }
 
+  /** A newer price contradicts only a search that was made because there were no prices. */
+  private static boolean isUnchanged(Security security, ConnectorProposalResult result, LocalDate lastPrice) {
+    return result.base().isUnchanged(security,
+        result.history() == null ? result.base().lastDeliveredPrice() : lastPrice);
+  }
+
   boolean isMarked(Integer idSecuritycurrency) {
     return bankruptSecurities.findByIdSecuritycurrency(idSecuritycurrency).isPresent();
   }
@@ -84,17 +93,25 @@ class StateOptionService {
   private StateOptions options(Security security, List<InstrumentDefect> ofSecurity, ConnectorProposalResult result,
       LocalDate lastPrice, LocalDate lastDividend, boolean markable, LocalDate today) {
     boolean history = isDefective(DefectField.ID_CONNECTOR_HISTORY, ofSecurity);
+    boolean intraday = isDefective(DefectField.ID_CONNECTOR_INTRA, ofSecurity);
     boolean dividend = isDefective(DefectField.ID_CONNECTOR_DIVIDEND, ofSecurity)
         && security.isDividendCapableInstrument();
     List<NoPriceOption> noPrices = history && markable ? NoPriceEvaluation.evaluate(result, lastPrice, today)
         : List.of();
-    return new StateOptions(
-        history ? ListingEvaluation.evaluate(result, security.getStockexchange().getMic()) : List.of(),
+    return new StateOptions(history || intraday ? listings(security, result) : List.of(),
         // The filling needs a price to start from
         noPrices.isEmpty() || bankruptSecurities.countHistoryquotes(security.getIdSecuritycurrency()) > 0 ? noPrices
             : List.of(),
         dividend ? FrequencyEvaluation.evaluate(result, security.getDistributionFrequency(), lastDividend, today)
             : List.of());
+  }
+
+  /** An exchange that was missing at the time of the search and exists now has to be searched first. */
+  private List<ListingOption> listings(Security security, ConnectorProposalResult result) {
+    return ListingEvaluation.evaluate(result, security.getStockexchange().getMic()).stream()
+        .filter(option -> option.problem() != ListingProblem.LISTING_UNKNOWN_EXCHANGE
+            || stockexchanges.findByMic(option.mic()).isEmpty())
+        .toList();
   }
 
   private static boolean isDefective(DefectField field, List<InstrumentDefect> ofSecurity) {

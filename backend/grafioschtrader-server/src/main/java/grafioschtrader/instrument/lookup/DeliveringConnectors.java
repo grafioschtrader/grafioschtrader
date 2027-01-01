@@ -22,6 +22,12 @@ import grafioschtrader.types.ConnectorProbeStatus;
 public record DeliveringConnectors(List<HistoryConnector> history, List<ConnectorAlternativeDto> intraday,
     List<DividendConnector> dividend, int unansweredHistory, int unansweredDividend) {
 
+  /** The same connectors and further intraday connectors after them. */
+  public DeliveringConnectors withIntraday(List<ConnectorAlternativeDto> further) {
+    return new DeliveringConnectors(history, Stream.concat(intraday.stream(), further.stream()).toList(), dividend,
+        unansweredHistory, unansweredDividend);
+  }
+
   /** Counts the connectors of which nobody knows whether they deliver something. */
   static int unanswered(Stream<ConnectorAlternativeDto> alternatives) {
     return (int) alternatives.filter(a -> a.probeStatus() == ConnectorProbeStatus.REQUEST_FAILED

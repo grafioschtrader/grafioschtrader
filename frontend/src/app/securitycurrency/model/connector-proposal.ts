@@ -86,13 +86,21 @@ export interface EndOption {
 export interface ListingOption {
   mic: string;
   stockexchangeName: string;
-  history: ConnectorOption;
+  /** Null when the exchange is not recorded here, so that nothing could be tested. */
+  history: ConnectorOption | null;
   /** Null when none was found; the present intraday connector is then removed. */
   intraday: ConnectorOption | null;
   /** Domains of the GTNet instances that carry the security there. */
   sourceDomains: string[];
-  /** What speaks against this exchange, null when nothing does. LISTING_DEVIATING excludes it. */
-  problem: 'LISTING_DEVIATING' | 'LISTING_DIFFERENT_MICS' | 'LISTING_UNCONFIRMED' | 'LISTING_SEARCH_INCOMPLETE' | null;
+  /** What speaks against this exchange, null when nothing does. The first two exclude it. */
+  problem:
+    | 'LISTING_UNKNOWN_EXCHANGE'
+    | 'LISTING_DEVIATING'
+    | 'LISTING_DIFFERENT_MICS'
+    | 'LISTING_UNCONFIRMED'
+    | 'LISTING_PRESENT_DELIVERS'
+    | 'LISTING_SEARCH_INCOMPLETE'
+    | null;
 }
 
 /** A possible marking of a security as without price data. */
@@ -475,7 +483,7 @@ function toEndRow(
   );
 }
 
-/** An exchange with deviating prices cannot be chosen; its deviation is shown as the reason. */
+/** An exchange with deviating prices or one that is not recorded here cannot be chosen; the reason is shown. */
 function toListingRow(
   row: SecurityProposalRow<ListingOption>,
   state: CorrectionState,
@@ -483,15 +491,16 @@ function toListingRow(
 ): ConnectorCorrectionRow {
   const all = row.options.map((listing) => ({
     key: listing.mic,
-    text: `${listing.stockexchangeName}: ${listing.history.readableName}`,
+    text: `${listing.stockexchangeName}: ${listing.history?.readableName ?? '-'}`,
     rating: translate(listing.problem ?? 'LISTING_CONFIRMED', {
       mic: listing.mic,
-      percent: listing.history.deviationPercent?.toFixed(1) ?? '?'
+      name: listing.stockexchangeName,
+      percent: listing.history?.deviationPercent?.toFixed(1) ?? '?'
     }),
     sourceDomains: listing.sourceDomains,
-    option: listing.history,
+    option: listing.history ?? undefined,
     correction: { listing },
-    selectable: listing.problem !== 'LISTING_DEVIATING'
+    selectable: listing.problem !== 'LISTING_DEVIATING' && listing.problem !== 'LISTING_UNKNOWN_EXCHANGE'
   }));
   return toSecurityRow(
     row,

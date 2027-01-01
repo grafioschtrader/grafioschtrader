@@ -104,6 +104,71 @@ class StateEvaluationTest {
             .isEqualTo(ListingProblem.LISTING_DEVIATING);
   }
 
+  @Test
+  @DisplayName("With working closing prices an exchange is recommended only for the address they already come from")
+  void listingForIntradayOnly() {
+    Security security = new Security();
+    security.setIdConnectorHistory("c");
+    security.setUrlHistoryExtend("OSR.HM");
+    SearchBase base = SearchBase.of(security, TODAY);
+    assertThat(intradayOnly(at("OSR.HM", true), base)).isNull();
+    assertThat(intradayOnly(at("OSR.DE", true), base)).isEqualTo(ListingProblem.LISTING_PRESENT_DELIVERS);
+    assertThat(intradayOnly(at("OSR.DE", false), base)).isEqualTo(ListingProblem.LISTING_UNCONFIRMED);
+    assertThat(intradayOnly(at("OSR.HM", true), null)).isEqualTo(ListingProblem.LISTING_PRESENT_DELIVERS);
+  }
+
+  @Test
+  @DisplayName("Working closing prices keep their connector on the other exchange, which must deliver intraday as well")
+  void optionAtExchange() {
+    List<PeerListing> peers = List.of(at("one", "HAMA"), at("two", "XETR"));
+    ConnectorOption other = at("OTHER", true);
+    ConnectorOption present = at("OSR.HM", true);
+    NewConnector delivering = new NewConnector("c", "OSR.HM");
+    assertThat(ListingEvaluation.optionAt("HAMA", "Hamburg", List.of(other, present), List.of(present), peers, null))
+        .get().satisfies(option -> {
+          assertThat(option.history()).isSameAs(other);
+          assertThat(option.sourceDomains()).containsExactly("one");
+        });
+    assertThat(
+        ListingEvaluation.optionAt("HAMA", "Hamburg", List.of(other, present), List.of(present), peers, delivering))
+            .get().extracting(ListingOption::history).isSameAs(present);
+    assertThat(ListingEvaluation.optionAt("HAMA", "Hamburg", List.of(present), List.of(), peers, delivering)).isEmpty();
+    assertThat(ListingEvaluation.optionAt("HAMA", "Hamburg", List.of(present), List.of(), peers, null)).get()
+        .extracting(ListingOption::intraday).isNull();
+
+    ConnectorOption deviating = option(TODAY, ConnectorOptionProblem.CONNECTOR_DEVIATING, false);
+    assertThat(ListingEvaluation.optionAt("HAMA", "Hamburg", List.of(deviating), List.of(present), peers, null)).get()
+        .extracting(ListingOption::history).isSameAs(deviating);
+    assertThat(ListingEvaluation.optionAt("HAMA", "Hamburg", List.of(deviating), List.of(present), peers, delivering))
+        .isEmpty();
+  }
+
+  @Test
+  @DisplayName("An exchange that is not recorded here is a hint that cannot be chosen and never recommended")
+  void unknownExchange() {
+    ListingOption unknown = new ListingOption("HAMA", "Hamburg", null, null, List.of("one"), null);
+    ConnectorProposalResult result = new ConnectorProposalResult(List.of(), null, null, List.of(at("one", "HAMA")),
+        List.of(unknown), Unanswered.NONE, null);
+    List<ListingOption> options = ListingEvaluation.evaluate(result, "XETR");
+    assertThat(options).singleElement().satisfies(option -> {
+      assertThat(option.problem()).isEqualTo(ListingProblem.LISTING_UNKNOWN_EXCHANGE);
+      assertThat(option.isSelectable()).isFalse();
+    });
+    assertThat(ListingOption.isRecommended(options)).isFalse();
+
+    assertThat(ListingEvaluation.isTradedAt(at("one", "HAMA"), "HAMA", TODAY)).isTrue();
+    assertThat(ListingEvaluation.isTradedAt(at("one", "XETR"), "HAMA", TODAY)).isFalse();
+    List<PeerFeed> feeds = List.of(new PeerFeed(FeedUse.HISTORY, null, "X", false));
+    assertThat(ListingEvaluation
+        .isTradedAt(new PeerListing("one", SILENT, null, false, null, "HAMA", null, null, null, feeds), "HAMA", TODAY))
+            .isFalse();
+    assertThat(ListingEvaluation
+        .isTradedAt(new PeerListing("one", null, null, false, null, "HAMA", null, SILENT, null, feeds), "HAMA", TODAY))
+            .isFalse();
+    assertThat(ListingEvaluation.isTradedAt(new PeerListing("one", null, null, false, null, "HAMA", null, null, null,
+        List.of(new PeerFeed(FeedUse.HISTORY, null, "X", true))), "HAMA", TODAY)).isFalse();
+  }
+
   // ---- distribution frequency
 
   @Test
@@ -194,6 +259,14 @@ class StateEvaluationTest {
     return ListingEvaluation.evaluate(result, "XETR").getFirst().problem();
   }
 
+  /** The judgement of Hamburg when only the intraday connector of a security on Xetra is defective. */
+  private static ListingProblem intradayOnly(ConnectorOption history, SearchBase base) {
+    ListingOption option = new ListingOption("HAMA", "Hamburg", history, history, List.of("one"), null);
+    ConnectorProposalResult result = new ConnectorProposalResult(null, List.of(), null,
+        List.of(at("one", "HAMA"), at("two", "XETR")), List.of(option), Unanswered.NONE, base);
+    return ListingEvaluation.evaluate(result, "XETR").getFirst().problem();
+  }
+
   private static List<String> frequency(List<ConnectorOption> dividend, Unanswered unanswered, LocalDate lastDividend,
       PeerListing... peers) {
     ConnectorProposalResult result = new ConnectorProposalResult(null, null, dividend, Arrays.asList(peers), null,
@@ -219,6 +292,11 @@ class StateEvaluationTest {
 
   private static PeerListing distributing(String domain, DistributionFrequency frequency) {
     return new PeerListing(domain, null, null, false, null, null, frequency, null, null, null);
+  }
+
+  private static ConnectorOption at(String urlExtension, boolean confirmed) {
+    return new ConnectorOption("c", "c", urlExtension, TODAY.minusYears(1), TODAY, 10.0, 0, true, 60, 0.0, confirmed,
+        null, List.of(), null, null, null);
   }
 
   private static ConnectorOption option(LocalDate lastDate, ConnectorOptionProblem problem, boolean confirmed) {

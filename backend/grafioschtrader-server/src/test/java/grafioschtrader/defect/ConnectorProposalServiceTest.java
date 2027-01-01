@@ -305,6 +305,51 @@ class ConnectorProposalServiceTest {
     assertThat(proposalService.getProposals(other).noPrices()).isEmpty();
   }
 
+  @Test
+  @DisplayName("With a defective intraday connector alone another exchange is offered, also after newer closing prices")
+  void exchangeForIntradayOnly() {
+    int id = publicSecurityWithoutHistoryConnector();
+    LocalDate last = LocalDate.now(ZoneOffset.UTC).minusDays(5);
+    jdbc.update("""
+        UPDATE securitycurrency SET id_connector_history = ?, url_history_extend = 'ABC.F', retry_history_load = 0,
+          id_connector_intra = ?, url_intra_extend = 'ABC.DE', retry_intra_load = 1000
+        WHERE id_securitycurrency = ?""", YAHOO, YAHOO, id);
+    jdbc.update("UPDATE globalparameters SET property_int = 5 WHERE property_name = 'gt.intra.retry'");
+    notHeldWithLastPrice(id, last);
+    ConnectorOption address = option(YAHOO, "ABC.F", true);
+    store(id, 0, intradayResult(id, last, new ListingOption("XFRA", "Frankfurt", address, address, List.of(), null)));
+    jdbc.update("INSERT INTO historyquote (id_securitycurrency, date, close, create_type) VALUES (?, ?, 10, 0)", id,
+        last.plusDays(1));
+    entityManager.clear();
+
+    assertThat(listingsOf(id)).singleElement().satisfies(row -> {
+      assertThat(row.recommended()).isTrue();
+      assertThat(row.options()).extracting(ListingOption::mic).containsExactly("XFRA");
+    });
+    assertThat(rowsOf(id, admin())).extracting(ConnectorProposalRow::field).containsExactly(INTRA);
+
+    store(id, 0, intradayResult(id, last, new ListingOption("HAMB", "Hamburg", null, null, List.of("one"), null)));
+    assertThat(listingsOf(id)).singleElement().satisfies(row -> {
+      assertThat(row.recommended()).isFalse();
+      assertThat(row.options()).extracting(ListingOption::problem)
+          .containsExactly(ListingProblem.LISTING_UNKNOWN_EXCHANGE);
+    });
+    // Recorded meanwhile: the exchange has to be searched before it can be offered
+    store(id, 0, intradayResult(id, last, new ListingOption("XSWX", "SIX", null, null, List.of("one"), null)));
+    assertThat(listingsOf(id)).isEmpty();
+  }
+
+  private List<SecurityProposalRow<ListingOption>> listingsOf(int id) {
+    return proposalService.getProposals(admin()).listings().stream().filter(row -> row.idSecuritycurrency() == id)
+        .toList();
+  }
+
+  private ConnectorProposalResult intradayResult(int id, LocalDate lastPrice, ListingOption listing) {
+    Security security = (Security) defects.findInstruments(List.of(id)).getFirst();
+    return new ConnectorProposalResult(null, List.of(), null, List.of(), List.of(listing), Unanswered.NONE,
+        SearchBase.of(security, lastPrice));
+  }
+
   private ConnectorProposalResult stateResult(int id, LocalDate lastPrice, List<PeerListing> peers,
       List<ListingOption> listings) {
     Security security = (Security) defects.findInstruments(List.of(id)).getFirst();

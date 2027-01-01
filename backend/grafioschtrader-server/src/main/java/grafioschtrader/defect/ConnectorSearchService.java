@@ -27,6 +27,7 @@ import org.springframework.stereotype.Service;
 
 import grafiosch.exceptions.TaskInterruptException;
 import grafioschtrader.connector.instrument.IFeedConnector.FeedSupport;
+import grafioschtrader.defect.ConnectorCorrection.NewConnector;
 import grafioschtrader.defect.ConnectorProposalResult.Unanswered;
 import grafioschtrader.defect.ConnectorRanking.HistoryCandidate;
 import grafioschtrader.defect.ConnectorRanking.IntradayCandidate;
@@ -61,6 +62,7 @@ import grafioschtrader.repository.SecuritycurrencyConnectorProposalJpaRepository
 import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository;
 import grafioschtrader.repository.SecuritycurrencyDefectJpaRepository.ConnectorReliability;
 import grafioschtrader.repository.StockexchangeJpaRepository;
+import grafioschtrader.repository.StockexchangeMicJpaRepository;
 import grafioschtrader.repository.TradingDaysPlusJpaRepository;
 import grafioschtrader.service.GlobalparametersService;
 import grafioschtrader.types.CreateType;
@@ -105,6 +107,7 @@ public class ConnectorSearchService {
   private final DividendJpaRepository dividends;
   private final TradingDaysPlusJpaRepository tradingDays;
   private final StockexchangeJpaRepository stockexchanges;
+  private final StockexchangeMicJpaRepository stockexchangeMics;
   private final ObjectMapper objectMapper;
 
   public ConnectorSearchService(SecuritycurrencyDefectService defectService, DefectSuggestionService suggestionService,
@@ -114,7 +117,8 @@ public class ConnectorSearchService {
       GlobalparametersService globalparametersService, SecuritycurrencyDefectJpaRepository defects,
       SecuritycurrencyConnectorProposalJpaRepository proposals, HistoryquoteJpaRepository historyquotes,
       DividendJpaRepository dividends, TradingDaysPlusJpaRepository tradingDays,
-      StockexchangeJpaRepository stockexchanges, ObjectMapper objectMapper) {
+      StockexchangeJpaRepository stockexchanges, StockexchangeMicJpaRepository stockexchangeMics,
+      ObjectMapper objectMapper) {
     this.defectService = defectService;
     this.suggestionService = suggestionService;
     this.securityEndService = securityEndService;
@@ -130,6 +134,7 @@ public class ConnectorSearchService {
     this.dividends = dividends;
     this.tradingDays = tradingDays;
     this.stockexchanges = stockexchanges;
+    this.stockexchangeMics = stockexchangeMics;
     this.objectMapper = objectMapper;
   }
 
@@ -230,14 +235,41 @@ public class ConnectorSearchService {
     Map<String, Map<String, Double>> reliability = reliabilityAt(security.getStockexchange(), today);
     PriceOptions prices = history || intraday ? rankPrices(security, delivered, peers, mic, reliability, today)
         : new PriceOptions(null, null);
-    Listings listings = history && prices.history().stream().allMatch(option -> option.problem() != null)
-        ? searchListings(security, peers, today)
+    boolean elsewhere = history ? isNoneUsable(prices.history()) : intraday && isNoneUsable(prices.intraday());
+    NewConnector deliveringHistory = history ? null
+        : new NewConnector(security.getIdConnectorHistory(), DefectField.trimToNull(security.getUrlHistoryExtend()));
+    Listings listings = elsewhere ? searchListings(security, peers, deliveringHistory, today)
         : new Listings(List.of(), 0);
+    if (elsewhere && !history) {
+      List<ConnectorAlternativeDto> further = intradayOfHistoryAddress(security);
+      if (!further.isEmpty()) {
+        prices = rankPrices(security, delivered.withIntraday(further), peers, mic, reliability, today);
+      }
+    }
     return new ConnectorProposalResult(history ? prices.history() : null, intraday ? prices.intraday() : null,
         dividend ? rankDividends(security, delivered, peers, reliability, today) : null, peers, listings.options(),
         new Unanswered(delivered.unansweredHistory(), listings.unanswered(), delivered.unansweredDividend(),
             states.unansweredOf(id) + answers.unanswered()),
         base);
+  }
+
+  private static boolean isNoneUsable(List<ConnectorOption> options) {
+    return options.stream().allMatch(option -> option.problem() != null);
+  }
+
+  /**
+   * Tests the address of the working closing prices for the intraday price, when no other intraday connector was found.
+   * It is tried last, because it can belong to another exchange than the one of the security.
+   */
+  private List<ConnectorAlternativeDto> intradayOfHistoryAddress(Security security) {
+    if (security.getIdConnectorHistory() == null) {
+      return List.of();
+    }
+    KnownAddress history = new KnownAddress(FeedSupport.FS_HISTORY, security.getIdConnectorHistory(),
+        DefectField.trimToNull(security.getUrlHistoryExtend()));
+    List<KnownAddress> addresses = asIntraday(security, Stream.of(history))
+        .filter(address -> !isPresent(security, DefectField.ID_CONNECTOR_INTRA, address)).toList();
+    return addresses.isEmpty() ? List.of() : lookupService.deliveringIntraday(security, addresses);
   }
 
   private Map<String, Map<String, Double>> reliabilityAt(Stockexchange stockexchange, LocalDate today) {
@@ -256,6 +288,16 @@ public class ConnectorSearchService {
         .flatMap(peer -> peer.workingFeed(useOf(field)).stream())
         .filter(feed -> feed.idConnector() != null && suggestionService.accepts(security, field, feed.idConnector()))
         .map(feed -> new KnownAddress(field.getFeedSupport(), feed.idConnector(), feed.urlExtension()));
+  }
+
+  /**
+   * History addresses as intraday ones. Most data sources use the same address for both, and an instance may have
+   * corrected only the one of the closing prices.
+   */
+  private Stream<KnownAddress> asIntraday(Security security, Stream<KnownAddress> history) {
+    return history
+        .filter(address -> suggestionService.accepts(security, DefectField.ID_CONNECTOR_INTRA, address.idConnector()))
+        .map(address -> new KnownAddress(FeedSupport.FS_INTRA, address.idConnector(), address.urlExtension()));
   }
 
   /**
@@ -301,43 +343,48 @@ public class ConnectorSearchService {
 
   /**
    * Searches connectors for the stock exchanges on which other instances carry the security, those most of them state
-   * first. An exchange unknown here is left out, and so is one of the other kind, because a used security cannot move
-   * between exchanges with and without market prices.
+   * first. Nothing can be tested for an exchange that is not recorded here, so it only becomes a hint. One of the other
+   * kind is left out, because a used security cannot move between exchanges with and without market prices.
+   *
+   * @param deliveringHistory the present history connector when only the intraday one is defective, otherwise null
    */
-  private Listings searchListings(Security security, List<PeerListing> peers, LocalDate today) {
+  private Listings searchListings(Security security, List<PeerListing> peers, NewConnector deliveringHistory,
+      LocalDate today) {
     Map<String, Long> instancesByMic = peers.stream().filter(peer -> !peer.isEnded(today)).map(PeerListing::mic)
         .filter(mic -> mic != null && !mic.equals(security.getStockexchange().getMic()))
         .collect(Collectors.groupingBy(Function.identity(), TreeMap::new, Collectors.counting()));
-    List<Stockexchange> exchanges = instancesByMic.entrySet().stream()
-        .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
-        .flatMap(e -> stockexchanges.findByMic(e.getKey()).stream())
+    List<String> mics = instancesByMic.entrySet().stream().sorted(Map.Entry.<String, Long>comparingByValue().reversed())
+        .map(Map.Entry::getKey).toList();
+    List<Stockexchange> exchanges = mics.stream().flatMap(mic -> stockexchanges.findByMic(mic).stream())
         .filter(exchange -> exchange.isNoMarketValue() == security.getStockexchange().isNoMarketValue())
         .limit(MAX_LISTINGS).toList();
     List<ListingOption> options = new ArrayList<>();
     int unanswered = 0;
     for (Stockexchange exchange : exchanges) {
       Security there = copyAt(security, exchange);
+      List<KnownAddress> history = knownAddresses(there, DefectField.ID_CONNECTOR_HISTORY, peers).toList();
+      Stream<KnownAddress> intraday = Stream.concat(knownAddresses(there, DefectField.ID_CONNECTOR_INTRA, peers),
+          asIntraday(there, history.stream()));
       DeliveringConnectors delivered = lookupService.deliveringConnectors(there,
           EnumSet.of(FeedSupport.FS_HISTORY, FeedSupport.FS_INTRA),
-          Stream.of(DefectField.ID_CONNECTOR_HISTORY, DefectField.ID_CONNECTOR_INTRA)
-              .flatMap(field -> knownAddresses(there, field, peers)).distinct().toList());
+          Stream.concat(history.stream(), intraday).distinct().toList());
       unanswered += delivered.unansweredHistory();
-      toListingOption(exchange,
-          rankPrices(there, delivered, peers, exchange.getMic(), reliabilityAt(exchange, today), today), peers)
-              .ifPresent(options::add);
+      PriceOptions prices = rankPrices(there, delivered, peers, exchange.getMic(), reliabilityAt(exchange, today),
+          today);
+      ListingEvaluation.optionAt(exchange.getMic(), exchange.getName(), prices.history(), prices.intraday(), peers,
+          deliveringHistory).ifPresent(options::add);
     }
+    mics.stream().filter(mic -> stockexchanges.findByMic(mic).isEmpty())
+        .flatMap(mic -> unknownExchange(mic, peers, today)).limit(MAX_LISTINGS).forEach(options::add);
     return new Listings(options, unanswered);
   }
 
-  /** The best connectors of an exchange; one with deviating prices only explains why the exchange is no solution. */
-  private static Optional<ListingOption> toListingOption(Stockexchange exchange, PriceOptions prices,
-      List<PeerListing> peers) {
-    Optional<ConnectorOption> history = prices.history().stream().filter(option -> option.problem() == null).findFirst()
-        .or(() -> prices.history().stream()
-            .filter(option -> option.problem() == ConnectorOptionProblem.CONNECTOR_DEVIATING).findFirst());
-    return history.map(option -> new ListingOption(exchange.getMic(), exchange.getName(), option,
-        prices.intraday().stream().filter(intraday -> intraday.problem() == null).findFirst().orElse(null),
-        PeerFacts.domains(peers, peer -> exchange.getMic().equals(peer.mic())), null));
+  /** The hint to an exchange that is not recorded here, if its MIC exists and an instance loads prices there. */
+  private Stream<ListingOption> unknownExchange(String mic, List<PeerListing> peers, LocalDate today) {
+    List<String> domains = PeerFacts.domains(peers, peer -> ListingEvaluation.isTradedAt(peer, mic, today));
+    return domains.isEmpty() ? Stream.empty()
+        : stockexchangeMics.findById(mic).stream()
+            .map(known -> new ListingOption(mic, known.getName(), null, null, domains, null));
   }
 
   /** The security as it would be on another exchange; the copy is never saved. */

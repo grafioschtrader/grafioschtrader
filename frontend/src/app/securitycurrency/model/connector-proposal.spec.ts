@@ -300,6 +300,19 @@ describe('corrections of a security as a whole', () => {
     expect(history.chosen).toBe(true);
   });
 
+  it('names an exchange that is not recorded here, but does not offer it', () => {
+    const unknown = listing({ mic: 'HAMA', history: null, problem: 'LISTING_UNKNOWN_EXCHANGE' });
+    const [row, history] = build([unknown], []);
+    expect(row).toMatchObject({
+      chosen: false,
+      selectable: [],
+      connectorRating: 'LISTING_UNKNOWN_EXCHANGE',
+      sourceDomains: 'one',
+      lastPrice: null
+    });
+    expect(history.chosen).toBe(true);
+  });
+
   it('never preselects the day without trading', () => {
     const [row] = build([], [noPrice]);
     expect(row.connectorOption).toBe('2026-06-08');

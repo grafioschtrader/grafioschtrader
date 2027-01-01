@@ -12,7 +12,8 @@ import grafioschtrader.gtnet.PeerListing;
  * @param intraday   the intraday connectors, the most suitable one first
  * @param dividend   the dividend connectors, the most suitable one first
  * @param peers      how other GTNet instances carry the security; null in a result stored before they were asked for it
- * @param listings   other stock exchanges with their connectors, searched when none delivers for the present one
+ * @param listings   other stock exchanges with their connectors, searched when none delivers for the present one. One
+ *                   that is not recorded here has no connectors
  * @param unanswered what did not answer
  * @param base       the values of the security the search started from; null for a currency pair and in a result stored
  *                   before they were recorded, which then proposes connectors and ends only

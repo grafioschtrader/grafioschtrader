@@ -261,6 +261,18 @@ public class SecurityLookupService {
         DeliveringConnectors.unanswered(all.apply(FeedSupport.FS_DIVIDEND)));
   }
 
+  /**
+   * Probes known intraday addresses of a stored security without searching for further ones.
+   *
+   * @param security the security, with its exchange and its asset class
+   * @param known    the intraday addresses; one of a connector that is unknown or not activated here is left out
+   * @return the connectors that delivered a price
+   */
+  public List<ConnectorAlternativeDto> deliveringIntraday(Security security,
+      List<DeliveringConnectors.KnownAddress> known) {
+    return delivering(probeKnown(security, known, Map.of()).getOrDefault(FeedSupport.FS_INTRA, List.of()).stream());
+  }
+
   /** Probes the known addresses the lookup has not tried itself. */
   private Map<FeedSupport, List<ConnectorAlternativeDto>> probeKnown(Security security,
       List<DeliveringConnectors.KnownAddress> known, Map<FeedSupport, List<ConnectorAlternativeDto>> found) {
