@@ -4,7 +4,6 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 
 import org.springframework.data.annotation.LastModifiedDate;
@@ -227,6 +226,13 @@ public class GNet extends BaseID<Integer> {
     return gnetEntities;
   }
 
+  /**
+   * Merges the incoming entities into the present ones. They are matched by their exchange kind, which is unique per
+   * domain, and not by their id: an editor that was opened before a kind was stored sends this kind without id. Matching
+   * by id would replace the stored row, and Hibernate inserts the new row before it deletes the old one.
+   *
+   * @param incomingEntities the entities to take over; a present kind that is missing here is removed
+   */
   public void setGnetEntities(List<GNetEntity> incomingEntities) {
     if (incomingEntities == null) {
       this.gnetEntities.clear();
@@ -234,12 +240,10 @@ public class GNet extends BaseID<Integer> {
     }
     // Remove entities not present in the incoming list
     this.gnetEntities.removeIf(existing -> existing.getIdGNetEntity() != null && incomingEntities.stream()
-        .noneMatch(incoming -> Objects.equals(existing.getIdGNetEntity(), incoming.getIdGNetEntity())));
+        .noneMatch(incoming -> existing.getEntityKindValue() == incoming.getEntityKindValue()));
     // Update existing entities or add new ones
     for (GNetEntity incoming : incomingEntities) {
-      Optional<GNetEntity> existingOpt = this.gnetEntities.stream().filter(
-          e -> incoming.getIdGNetEntity() != null && Objects.equals(e.getIdGNetEntity(), incoming.getIdGNetEntity()))
-          .findFirst();
+      Optional<GNetEntity> existingOpt = getEntityByKind(incoming.getEntityKindValue());
       if (existingOpt.isPresent()) {
         GNetEntity existing = existingOpt.get();
         existing.setAcceptRequest(incoming.getAcceptRequest());

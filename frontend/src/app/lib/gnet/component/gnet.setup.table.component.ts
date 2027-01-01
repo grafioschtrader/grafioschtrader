@@ -395,6 +395,7 @@ export class GNetSetupTableComponent extends TableCrudSupportMenu<GNet> {
         this.incomingPendingReplies = response.incomingPendingReplies;
         this.initializedFormDefinitions ??= <{ [type: string]: ClassDescriptorInputAndShow }>data[1];
         this.entityList.set(gnetList);
+        this.refreshSelectedEntity();
         this.prepareTableAndTranslate();
         this.reloadExpandedRows();
       });
