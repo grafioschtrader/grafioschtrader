@@ -6,11 +6,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.List;
 import java.util.SortedSet;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
@@ -159,14 +162,34 @@ class HolidayRuleEngineTest {
 
     assertThat(shanghai.isAuthoritativeForYear(1999)).isFalse();
     assertThat(shanghai.isAuthoritativeForYear(2000)).isTrue();
-    assertThat(shanghai.isAuthoritativeForYear(2026)).isTrue();
-    assertThat(shanghai.isAuthoritativeForYear(2027)).isFalse();
+    assertThat(shanghai.isAuthoritativeForYear(2027)).isTrue();
+    assertThat(shanghai.isAuthoritativeForYear(2028)).isFalse();
     assertThat(shenzhen.getAuthoritativeFrom()).isEqualTo(2000);
-    assertThat(shenzhen.getAuthoritativeThrough()).isEqualTo(2026);
-    assertThatThrownBy(() -> shanghai.closureDatesForYear(2027)).isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("XSHG").hasMessageContaining("2027").hasMessageContaining("2000-2026");
-    assertThatThrownBy(() -> shenzhen.closureDatesForYear(2027)).isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("XSHE").hasMessageContaining("2027").hasMessageContaining("2000-2026");
+    assertThat(shenzhen.getAuthoritativeThrough()).isEqualTo(2027);
+    assertThatThrownBy(() -> shanghai.closureDatesForYear(2028)).isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("2028").hasMessageContaining("2000-2027");
+    assertThatThrownBy(() -> shenzhen.closureDatesForYear(2028)).isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("2028").hasMessageContaining("2000-2027");
+  }
+
+  /**
+   * The closures as the exchanges announced them for 2027. 1 January is a closure of the exchange as well, although the
+   * global calendar does not contain it.
+   */
+  @ParameterizedTest(name = "{0}")
+  @CsvSource({ "XSHG, 01-01 02-05 02-08 02-09 02-10 02-11 02-12 04-05 05-03 05-04 05-05 06-09 09-15"
+      + " 10-01 10-04 10-05 10-06 10-07",
+      "XSHE, 01-01 02-05 02-08 02-09 02-10 02-11 02-12 04-05 05-03 05-04 05-05 06-09 09-15"
+          + " 10-01 10-04 10-05 10-06 10-07",
+      "XBOM, 01-26 03-10 03-22 03-26 04-14 04-15 04-19 05-17 06-16 10-29",
+      "XSES, 01-01 02-08 03-10 03-26 05-17 05-20 08-09 10-28",
+      "XIDX, 01-01 01-05 02-05 03-08 03-09 03-10 03-11 03-12 03-15 03-25 03-26 05-06 05-17 05-18 05-19 05-20"
+          + " 06-01 08-17 12-24 12-31",
+      "XKRX, 01-01 02-08 02-09 03-01 05-03 05-05 05-13 07-19 08-16 09-14 09-15 09-16 10-04 10-11 12-27 12-31" })
+  @DisplayName("The closures of 2027 match the announced calendar")
+  void announcedClosures2027Test(String mic, String announced) {
+    assertThat(ruleSet(mic).closureDatesForYear(2027)).containsExactlyElementsOf(
+        Arrays.stream(announced.split(" ")).map(monthDay -> LocalDate.parse("2027-" + monthDay)).toList());
   }
 
   @Test

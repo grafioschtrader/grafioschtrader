@@ -1,7 +1,7 @@
 # MCP Tools for Trading Calendar Rule Sets — Specification
 
-**Code baseline:** backend 0.41.4, highest Flyway script `V0_41_4__rebuild_rule_based_calendars.sql`
-(test copy `V35__rebuild_rule_based_calendars.sql`).
+**Code baseline:** backend 0.41.4, highest Flyway script `V0_41_5__trading_calendar_rules_2027.sql`
+(test copy `V36__trading_calendar_rules_2027.sql`).
 
 ## 1. Goal
 
@@ -22,9 +22,10 @@ GT sends no request to the internet and calls no language model for this. No API
 Typical tasks:
 
 - **New exchange.** "Create the trading calendar rules for the exchange XNSA."
-- **Next year.** Rule sets whose dates are announced yearly end at a fixed year. Of the 76 sets delivered with
-  `B0_38_0__baseline.sql`, `XBOM`, `XSES` and `XSHG` have `authoritativeThrough: 2026`. From 2027 on, GT calculates no
-  closure for these exchanges, so every weekday except the global holidays counts as a trading day.
+- **Next year.** Rule sets whose dates are announced yearly end at a fixed year. Of the 76 delivered
+  sets, `XBOM`, `XSES` and `XSHG` have `authoritativeThrough: 2027`. From 2028 on, GT calculates no closure for these
+  exchanges, so every weekday except the global holidays counts as a trading day. `XIDX` covers 2028 to 2030 only with
+  the calculable holidays, although its authoritative range reaches 2030.
 - **Correction.** A rule produces a closing day on which the exchange was open, or misses one.
 
 ### Not part of this work
@@ -167,7 +168,7 @@ With `C` = calculated closing days of the year, `P` = published ones without wee
   calendar period and within `T`.
 - `affectedExchanges`: name and MIC of all stock exchanges that use this set or one that extends it (section 3.2).
 
-This shows when an attempt to add 2027 also alters 2012.
+This shows when an attempt to add 2028 also alters 2012.
 
 ### 5.4 Findings
 
@@ -331,7 +332,7 @@ Steps 1 to 3 are useful on their own: the assistant shows the YAML, and the user
 | Test | Proves |
 |---|---|
 | `HolidayRuleEngineTest` | Period across a year boundary, `openDates` for a moved holiday, all delivered sets as before |
-| `TradingCalendarRuleSetCheckServiceTest` | Against the real database and delivered sets: NYSE 2026 without a difference; one removed and one added date appear in the right list; 1 January has no effect; the Friday closures of `XSAU` are no difference; 29 February and `nth: 5` are found; a change to `XETR` names the exchanges of its child sets |
+| `TradingCalendarRuleSetCheckServiceTest` | Against the real database and delivered sets: NYSE 2027 without a difference; one removed and one added date appear in the right list; 1 January has no effect; the Friday closures of `XSAU` are no difference; 29 February and `nth: 5` are found; a change to `XETR` names the exchanges of its child sets |
 | `CalendarRuleGuideTest` | Every example passes the check without an `ERROR`; every `HolidayRuleType`, `Observance` and schema field occurs in the guide |
 | `McpCalendarRuleToolTest` (extends `McpToolTestBase`) | Create, repeated create, update with an old version, update by a user without rights gives one request, save with a difference is refused, a `READ` token cannot save |
 | `McpServerIntegrationTest` | Tool list, with 20 instead of 16 `READ` and 8 instead of 6 `WRITE_EXTERNAL` tools |
@@ -340,12 +341,12 @@ Every test that writes removes its rule sets, requests and entries of `task_data
 
 **With a real assistant**, on a test database:
 
-1. Extend `XBOM`, `XSES` and `XSHG` by the years published since 2026.
+1. Extend `XBOM`, `XSES`, `XSHG` and `XIDX` by the years published since 2027.
 2. Create a rule set for an exchange that has none.
 3. Ask for an exchange that publishes no calendar. The assistant has to say so instead of inventing dates.
 
 Accepted when the closing days of the first two cases agree with the exchange's page on inspection by a person, and no
-existing closing day before 2027 has changed without being named to the user.
+existing closing day before 2028 has changed without being named to the user.
 
 ## 11. Decisions
 
