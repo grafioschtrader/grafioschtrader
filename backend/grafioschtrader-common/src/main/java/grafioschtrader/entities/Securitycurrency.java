@@ -260,9 +260,7 @@ public abstract class Securitycurrency<S> extends Auditable implements Serializa
   }
 
   public void setIdConnectorHistory(String idConnectorHistory) {
-    this.idConnectorHistory = (idConnectorHistory != null && idConnectorHistory.trim().length() > 0)
-        ? idConnectorHistory
-        : null;
+    this.idConnectorHistory = blankToNull(idConnectorHistory);
   }
 
   public String getNote() {
@@ -278,7 +276,7 @@ public abstract class Securitycurrency<S> extends Auditable implements Serializa
   }
 
   public void setIdConnectorIntra(String idConnectorIntra) {
-    String next = idConnectorIntra != null && !idConnectorIntra.isBlank() ? idConnectorIntra : null;
+    String next = blankToNull(idConnectorIntra);
     if (!Objects.equals(this.idConnectorIntra, next)) {
       sQuoteTime = null;
     }
@@ -463,10 +461,11 @@ public abstract class Securitycurrency<S> extends Auditable implements Serializa
   }
 
   public void setUrlIntraExtend(String urlIntraExtend) {
-    if (!Objects.equals(this.urlIntraExtend, urlIntraExtend)) {
+    String next = blankToNull(urlIntraExtend);
+    if (!Objects.equals(this.urlIntraExtend, next)) {
       sQuoteTime = null;
     }
-    this.urlIntraExtend = urlIntraExtend;
+    this.urlIntraExtend = next;
   }
 
   public String getUrlHistoryExtend() {
@@ -474,7 +473,18 @@ public abstract class Securitycurrency<S> extends Auditable implements Serializa
   }
 
   public void setUrlHistoryExtend(String urlUrlHistoryExtend) {
-    this.urlHistoryExtend = urlUrlHistoryExtend;
+    this.urlHistoryExtend = blankToNull(urlUrlHistoryExtend);
+  }
+
+  /**
+   * An input field the user has cleared arrives as an empty string. It means that there is no value, which the size
+   * limits of the columns accept only as null.
+   *
+   * @param value the value of a connector id or a URL extension
+   * @return the value, null when it is blank
+   */
+  protected static String blankToNull(String value) {
+    return value == null || value.isBlank() ? null : value;
   }
 
   public boolean isGtNetLastpriceRecv() {

@@ -565,7 +565,7 @@ public class Security extends Securitycurrency<Security>
   }
 
   public void setIdConnectorDividend(String idConnectorDividend) {
-    this.idConnectorDividend = idConnectorDividend;
+    this.idConnectorDividend = blankToNull(idConnectorDividend);
   }
 
   public String getUrlDividendExtend() {
@@ -573,7 +573,7 @@ public class Security extends Securitycurrency<Security>
   }
 
   public void setUrlDividendExtend(String urlDividendExtend) {
-    this.urlDividendExtend = urlDividendExtend;
+    this.urlDividendExtend = blankToNull(urlDividendExtend);
   }
 
   public String getDividendCurrency() {
@@ -597,7 +597,7 @@ public class Security extends Securitycurrency<Security>
   }
 
   public void setIdConnectorSplit(String idConnectorSplit) {
-    this.idConnectorSplit = idConnectorSplit;
+    this.idConnectorSplit = blankToNull(idConnectorSplit);
   }
 
   public String getUrlSplitExtend() {
@@ -605,7 +605,7 @@ public class Security extends Securitycurrency<Security>
   }
 
   public void setUrlSplitExtend(String urlSplitExtend) {
-    this.urlSplitExtend = urlSplitExtend;
+    this.urlSplitExtend = blankToNull(urlSplitExtend);
   }
 
   public Short getRetrySplitLoad() {
