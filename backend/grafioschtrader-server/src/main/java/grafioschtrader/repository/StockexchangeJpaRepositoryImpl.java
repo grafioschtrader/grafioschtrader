@@ -117,10 +117,12 @@ public class StockexchangeJpaRepositoryImpl extends BaseRepositoryImpl<Stockexch
    * The dedup keeps repeated saves from piling up redundant rebuilds.
    */
   private void enqueueOncePerEntity(TaskTypeExtended taskType, Integer idStockexchange) {
-    if (taskDataChangeJpaRepository.findByIdTaskAndIdEntityAndProgressStateType(taskType.getValue(), idStockexchange,
-        ProgressStateType.PROG_WAITING.getValue()).isEmpty()) {
+    String entityName = Stockexchange.class.getSimpleName();
+    // The id of the rule set task may also be one of a rule set
+    if (!taskDataChangeJpaRepository.existsByIdTaskAndEntityAndIdEntityAndProgressStateType(taskType.getValue(),
+        entityName, idStockexchange, ProgressStateType.PROG_WAITING.getValue())) {
       taskDataChangeJpaRepository.save(new TaskDataChange(taskType, TaskDataExecPriority.PRIO_LOW, LocalDateTime.now(),
-          idStockexchange, Stockexchange.class.getSimpleName()));
+          idStockexchange, entityName));
     }
   }
 

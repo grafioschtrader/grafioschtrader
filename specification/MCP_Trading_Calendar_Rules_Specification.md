@@ -126,14 +126,7 @@ own name.
 `idExtendsRuleSet`, and can then resolve that set and every set below it. `collectRuleSetWithDescendants` moves from
 the task to `TradingCalendarRuleSetJpaRepositoryCustom` for the same purpose.
 
-### 3.4 One waiting rebuild per rule set
-
-The `idEntity` of task 53 is a rule set or a stock exchange, depending on `entity`.
-`enqueueCalendarRebuildOnRuleChange` and `StockexchangeJpaRepositoryImpl.enqueueOncePerEntity` look for a waiting task
-by task type and id only. A waiting task for stock exchange 42 therefore suppresses the one for rule set 42. Both use
-`existsByIdTaskAndEntityAndIdEntityAndProgressStateType`.
-
-### 3.5 Descriptions of inheritance
+### 3.4 Descriptions of inheritance
 
 The description of `validTo` in `trading-calendar-rule-schema.json`, the one of `idExtendsRuleSet` in
 `TradingCalendarRuleSet` and the Javadoc of `HolidayRuleSetResolver.merge` say that an inherited rule is switched off
@@ -432,7 +425,7 @@ set to the exchange, and a calculated closing day deleted by hand returns with t
 
 ## 9. Order of implementation
 
-1. Section 3 with the comparison of all delivered sets. Section 3.4 is independent of the rest.
+1. Section 3 with the comparison of all delivered sets.
 2. Check service and guide.
 3. The four reading tools.
 4. Save service and the two writing tools.
@@ -449,7 +442,6 @@ Steps 1 to 3 are useful on their own: the assistant shows the YAML, and the user
 | `CalendarRuleGuideTest` | Every example passes the check without an `ERROR`; every `HolidayRuleType`, `Observance` and schema field occurs in the guide |
 | `McpCalendarRuleToolTest` (extends `McpToolTestBase`) | Create; repeated create gives `UNCHANGED_STORED`; a parent rule changed after the check makes the `checkHash` invalid; a user without rights creates one request and gets `UNCHANGED_REQUESTED` the second time; a save with a difference is refused; a `READ` token or a tenant that became read-only cannot save; a missing MIC can be added but not changed |
 | `McpServerIntegrationTest` | The six names in the tool list, with 20 instead of 16 `READ` and 8 instead of 6 `WRITE_EXTERNAL` tools |
-| Task queue, against the real database | A waiting task for a stock exchange does not suppress the one for a rule set with the same id; two for the same rule set become one |
 | Locking, two real transactions | Two opposite changes of the parent leave no cycle; two creates with the same name leave one set and the message of the used name |
 
 `TradingCalendarRuleSetCheckServiceTest` runs against the test database and delivered sets:

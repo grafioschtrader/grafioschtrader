@@ -76,11 +76,13 @@ public class TradingCalendarRuleSetJpaRepositoryImpl extends BaseRepositoryImpl<
       return;
     }
     Integer idRuleSet = saved.getIdTradingCalendarRuleSet();
-    if (taskDataChangeJpaRepository.findByIdTaskAndIdEntityAndProgressStateType(
-        TaskTypeExtended.CREATE_STOCK_EXCHANGE_CALENDAR_BY_RULE_SET.getValue(), idRuleSet,
-        ProgressStateType.PROG_WAITING.getValue()).isEmpty()) {
+    String entityName = TradingCalendarRuleSet.class.getSimpleName();
+    // The id of this task type may also be one of a stock exchange
+    if (!taskDataChangeJpaRepository.existsByIdTaskAndEntityAndIdEntityAndProgressStateType(
+        TaskTypeExtended.CREATE_STOCK_EXCHANGE_CALENDAR_BY_RULE_SET.getValue(), entityName, idRuleSet,
+        ProgressStateType.PROG_WAITING.getValue())) {
       taskDataChangeJpaRepository.save(new TaskDataChange(TaskTypeExtended.CREATE_STOCK_EXCHANGE_CALENDAR_BY_RULE_SET,
-          TaskDataExecPriority.PRIO_LOW, LocalDateTime.now(), idRuleSet, TradingCalendarRuleSet.class.getSimpleName()));
+          TaskDataExecPriority.PRIO_LOW, LocalDateTime.now(), idRuleSet, entityName));
     }
   }
 
