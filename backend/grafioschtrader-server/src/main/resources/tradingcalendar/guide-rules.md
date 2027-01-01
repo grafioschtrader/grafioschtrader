@@ -95,6 +95,13 @@ to `additionalClosures`.
 6. Check the draft with every list you have. Never adapt the published list to
    the rules. If they differ, read the source again and then correct the rules.
 
+Some exchanges publish no list of a whole year, only notices on single holidays.
+Such a notice is no published year for the check, because its other holidays
+would appear as differences. Use it for the rules, write its address into the
+`note`, and write next to it what is assumed. No tool can save such a set. Give
+the user the YAML: the user can enter it in GT and decides whether the
+assumptions are good enough. Limit the range to the years for which they hold.
+
 ## 4  Holidays that cannot be calculated
 
 The Lunar New Year and other lunisolar festivals, equinoxes, bridge days, days

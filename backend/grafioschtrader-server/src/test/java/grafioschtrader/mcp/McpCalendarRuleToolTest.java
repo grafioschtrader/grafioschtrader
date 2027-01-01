@@ -152,7 +152,8 @@ class McpCalendarRuleToolTest extends McpToolTestBase {
     }
     Map<String, Object> without = saveArguments(draft, SPRING_DAY, check);
     without.put("publishedYears", List.of());
-    assertThat(error(token, CREATE, without).at("/findings").toString()).contains("NO_YEAR_COMPARED");
+    assertThat(error(token, CREATE, without).at("/findings").toString()).contains("NO_YEAR_COMPARED",
+        "can enter it in GT");
     assertThat(ruleSets()).isZero();
   }
 

@@ -74,7 +74,9 @@ class RuleSetEvaluation {
     });
     if (comparedYears.isEmpty()) {
       findings.add(new Finding(FindingCode.NO_YEAR_COMPARED,
-          "No published year was compared, so nothing proves these rules and a draft cannot be saved."));
+          "No published year was compared, so nothing proves these rules and no tool can save the draft. If the "
+              + "exchange publishes no complete list, give the user the YAML and name every assumption: the user can "
+              + "enter it in GT, where no published year is required."));
     }
   }
 
