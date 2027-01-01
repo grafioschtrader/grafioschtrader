@@ -28,6 +28,7 @@ import grafioschtrader.reportviews.securitycurrency.WatchlistTreemapNode;
 import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.SectorGroup;
 import grafioschtrader.types.SpecialInvestmentInstruments;
+import grafioschtrader.types.WatchlistTreemapPeriod;
 
 /**
  * Checks the market map against hand-calculated areas and group changes, and the rule that decides whether a price is
@@ -39,13 +40,14 @@ class WatchlistTreemapBuilderTest {
   private static final Assetclass SWISS = assetclass(1, "Aktien Schweiz", "Equities Switzerland");
   private static final Assetclass USA = assetclass(2, "Aktien USA", "Equities USA");
 
+  private final Map<Integer, Double> startPrices = new HashMap<>();
   private final Map<Integer, Double> shares = new HashMap<>();
   private final Map<Integer, Amount> marketCaps = new HashMap<>();
   private final Map<Integer, LocalDateTime> closes = new HashMap<>();
   private final Map<String, Double> rates = new HashMap<>(Map.of("USD", 0.8, "EUR", 0.9));
 
   @Test
-  @DisplayName("Area in main currency from shares or stated capitalisation, group change weighted by area")
+  @DisplayName("Area in main currency from shares or stated capitalisation, group change weighted by capitalisation before the change")
   void areasAndWeightedChanges() {
     Security inMain = stock(1, "CH1", "CHF", SWISS, 10, 1.0, NOW.minusMinutes(5));
     Security foreign = stock(2, "US2", "USD", SWISS, 50, -2.0, NOW.minusMinutes(5));
@@ -63,12 +65,12 @@ class WatchlistTreemapBuilderTest {
     assertThat(node(treemap, "sec/1").valueMC()).isCloseTo(10000, within(0.001));
     assertThat(node(treemap, "sec/2").valueMC()).isCloseTo(4000, within(0.001));
     assertThat(node(treemap, "sec/3").valueMC()).isCloseTo(1800, within(0.001));
-    // (10000 x 1 + 4000 x -2) / 14000 = 0.1429
-    assertThat(node(treemap, "grp/1").changePercentage()).isCloseTo(0.1429, within(0.01));
+    // 14000 / (10000 / 1.01 + 4000 / 0.98) - 1 = 14000 / 13982.62 - 1 = 0.1243 %
+    assertThat(node(treemap, "grp/1").changePercentage()).isCloseTo(0.1243, within(0.005));
     assertThat(node(treemap, "grp/1").totalValueMC()).isCloseTo(14000, within(0.001));
     assertThat(node(treemap, "grp/1").label()).isEqualTo("Aktien Schweiz");
-    // (10000 x 1 + 4000 x -2 + 1800 x 3) / 15800 = 0.4684
-    assertThat(node(treemap, "root").changePercentage()).isCloseTo(0.4684, within(0.01));
+    // 15800 / (13982.62 + 1800 / 1.03) - 1 = 15800 / 15730.20 - 1 = 0.4438 %
+    assertThat(node(treemap, "root").changePercentage()).isCloseTo(0.4438, within(0.005));
   }
 
   @Test
@@ -82,7 +84,7 @@ class WatchlistTreemapBuilderTest {
     shares.put(1, 100.0);
     shares.put(2, 100.0);
     shares.put(4, 1000.0);
-    var input = input(swiss, us, unknown, duplicate, noCap);
+    var input = input(WatchlistTreemapPeriod.DAY_1, swiss, us, unknown, duplicate, noCap);
     var original = WatchlistTreemapBuilder.build(input, null);
     var sectors = new SectorGrouping(
         Map.of(1, SectorGroup.TECHNOLOGY, 2, SectorGroup.TECHNOLOGY, 4, SectorGroup.ENERGY, 5, SectorGroup.ENERGY),
@@ -99,9 +101,9 @@ class WatchlistTreemapBuilderTest {
     var technology = result.sectorGroups().getLast();
     assertThat(technology.group().label()).isEqualTo("Technologie");
     assertThat(technology.stockIds()).containsExactly("sec/2", "sec/1");
-    // 1000 CHF at +1% and 4000 CHF at -2%.
+    // 1000 CHF at +1% and 4000 CHF at -2%: 5000 / (990.10 + 4081.63) - 1 = -1.4143 %
     assertThat(technology.group().totalValueMC()).isEqualTo(5000);
-    assertThat(technology.group().changePercentage()).isCloseTo(-1.4, within(0.001));
+    assertThat(technology.group().changePercentage()).isCloseTo(-1.4143, within(0.005));
   }
 
   @Test
@@ -170,6 +172,38 @@ class WatchlistTreemapBuilderTest {
         .containsExactlyInAnyOrder("sec/1", "sec/2");
   }
 
+  @Test
+  @DisplayName("Period: change from the start price, and a winner does not gain weight by its own rise")
+  void periodChangeWeightedByStartCapitalisation() {
+    // Both were worth 1000 at the start. One doubled, the other halved: 2500 / 2000 = +25 %. Weighted by the current
+    // capitalisation it would be (2000 x 100 - 500 x 50) / 2500 = +70 %.
+    Security doubled = stock(1, "A", "CHF", SWISS, 20, 0.5, NOW);
+    Security halved = stock(2, "B", "CHF", SWISS, 5, null, NOW);
+    startPrices.putAll(Map.of(1, 10.0, 2, 10.0));
+    shares.putAll(Map.of(1, 100.0, 2, 100.0));
+
+    WatchlistTreemap treemap = build(WatchlistTreemapPeriod.MONTHS_3, doubled, halved);
+
+    assertThat(treemap.excluded()).isEmpty();
+    assertThat(node(treemap, "sec/1").changePercentage()).isCloseTo(100, within(0.001));
+    assertThat(node(treemap, "sec/2").changePercentage()).isCloseTo(-50, within(0.001));
+    assertThat(node(treemap, "sec/1").valueMC()).isCloseTo(2000, within(0.001));
+    assertThat(node(treemap, "root").changePercentage()).isCloseTo(25, within(0.001));
+  }
+
+  @Test
+  @DisplayName("Period: a stock without start price is reported, a price of a few days ago is still good enough")
+  void periodExclusions() {
+    startPrices.putAll(Map.of(2, 10.0, 3, 10.0));
+    WatchlistTreemap treemap = build(WatchlistTreemapPeriod.MONTH_1, priced(1, NOW), priced(2, NOW.minusDays(4)),
+        priced(3, NOW.minusDays(5)));
+
+    assertThat(treemap.nodes()).extracting(WatchlistTreemapNode::id).containsExactly("root", "grp/1", "sec/2");
+    assertThat(treemap.excluded()).extracting(WatchlistTreemapExcluded::label, WatchlistTreemapExcluded::reasonKey)
+        .containsExactlyInAnyOrder(tuple("name1", WatchlistTreemapBuilder.REASON_START_PRICE_MISSING),
+            tuple("name3", WatchlistTreemapBuilder.REASON_CHANGE_STALE));
+  }
+
   /** A stock with a distinct ISIN that has everything needed for a tile. */
   private Security priced(int id, LocalDateTime timestamp) {
     shares.put(id, 1000.0);
@@ -181,11 +215,16 @@ class WatchlistTreemapBuilderTest {
   }
 
   private WatchlistTreemap build(Security... stocks) {
-    return WatchlistTreemapBuilder.build(input(stocks), null);
+    return build(WatchlistTreemapPeriod.DAY_1, stocks);
   }
 
-  private Input input(Security... stocks) {
-    return new Input(List.of(stocks), shares, marketCaps, rates, closes, Set.of(), "CHF", Language.GERMAN, 0, NOW);
+  private WatchlistTreemap build(WatchlistTreemapPeriod period, Security... stocks) {
+    return WatchlistTreemapBuilder.build(input(period, stocks), null);
+  }
+
+  private Input input(WatchlistTreemapPeriod period, Security... stocks) {
+    return new Input(period, List.of(stocks), startPrices, shares, marketCaps, rates, closes, Set.of(), "CHF",
+        Language.GERMAN, 0, NOW);
   }
 
   private static WatchlistTreemapNode node(WatchlistTreemap treemap, String id) {

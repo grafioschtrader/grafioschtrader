@@ -32,9 +32,11 @@ import { PlotlyInstance, PlotlyLoaderService } from '../../shared/chart/plotly.l
 import { PlotlyLocales } from '../../shared/plotlylocale/plotly.locales';
 import { InstrumentLogoService } from '../../shared/securitycurrency/instrument-logo.service';
 import {
+  WATCHLIST_TREEMAP_PERIODS,
   WatchlistTreemap,
   WatchlistTreemapGrouping,
   WatchlistTreemapNode,
+  WatchlistTreemapPeriod,
   watchlistTreemapNodes
 } from '../model/watchlist-treemap';
 import { WatchlistService } from '../service/watchlist.service';
@@ -44,9 +46,9 @@ import { ThemeService } from '../../lib/theme/theme.service';
 
 /**
  * Market map of a watchlist: stocks are grouped by asset class subcategory or sector. The area of a tile is the
- * market capitalisation in the main currency of the tenant and its colour the current price change. Stocks that cannot
- * be drawn are named below the chart with their reason. A right click on the tile of a stock opens the menu of its price
- * history, which is also offered in the show menu of the main menu bar.
+ * market capitalisation in the main currency of the tenant and its colour the price change over the chosen period.
+ * Stocks that cannot be drawn are named below the chart with their reason. A right click on the tile of a stock opens
+ * the menu of its price history, which is also offered in the show menu of the main menu bar.
  */
 @Component({
   template: `
@@ -67,6 +69,16 @@ import { ThemeService } from '../../lib/theme/theme.service';
             <option value="SECTOR">{{ 'SECTOR' | translate }}</option>
           </select>
         }
+        <label for="watchlist-treemap-period" class="mb-0">{{ 'PERIOD' | translate }}</label>
+        <select
+          #periodSelect
+          id="watchlist-treemap-period"
+          class="form-select form-select-sm"
+          (change)="changePeriod(periodSelect.value)">
+          @for (option of periods; track option) {
+            <option [value]="option" [selected]="option === period()">{{ option | translate }}</option>
+          }
+        </select>
         <p-button
           [label]="'WATCHLIST_TREEMAP_REFRESH' | translate"
           [loading]="treemap.isLoading()"
@@ -135,6 +147,9 @@ export class WatchlistTreemapComponent implements OnDestroy, IGlobalMenuAttach {
   readonly grouping = signal<WatchlistTreemapGrouping>(
     this.useSector && this.settings.readSingleValue(this.groupingKey) === 'SECTOR' ? 'SECTOR' : 'ASSETCLASS'
   );
+  private readonly periodKey = `${this.gps.getIdUser()}_watchlistTreemapPeriod`;
+  readonly periods = WATCHLIST_TREEMAP_PERIODS;
+  readonly period = signal<WatchlistTreemapPeriod>(toPeriod(this.settings.readSingleValue(this.periodKey)));
   private readonly plotlyLoader = inject(PlotlyLoaderService);
   private readonly renderInjector = inject(Injector);
   private readonly timeSeriesQuotesService = inject(TimeSeriesQuotesService);
@@ -147,7 +162,9 @@ export class WatchlistTreemapComponent implements OnDestroy, IGlobalMenuAttach {
   readonly contextMenuItems = signal<MenuItem[]>([]);
 
   /** The market map of the watchlist; a reload also loads current prices on the server. */
-  readonly treemap = httpResource<WatchlistTreemap>(() => this.watchlistService.getWatchlistTreemapRequest(this.id()));
+  readonly treemap = httpResource<WatchlistTreemap>(() =>
+    this.watchlistService.getWatchlistTreemapRequest(this.id(), this.period())
+  );
 
   private readonly logoPathsByNode = computed(() => {
     this.instrumentLogoService.revision();
@@ -221,6 +238,13 @@ export class WatchlistTreemapComponent implements OnDestroy, IGlobalMenuAttach {
     const grouping = this.useSector && value === 'SECTOR' ? 'SECTOR' : 'ASSETCLASS';
     this.grouping.set(grouping);
     this.settings.saveSingleValue(this.groupingKey, grouping);
+  }
+
+  /** Load the changes of another period and remember the choice across watchlists of this user. */
+  changePeriod(value: string): void {
+    const period = toPeriod(value);
+    this.period.set(period);
+    this.settings.saveSingleValue(this.periodKey, period);
   }
 
   isActivated(): boolean {
@@ -382,6 +406,11 @@ export class WatchlistTreemapComponent implements OnDestroy, IGlobalMenuAttach {
       this.plotly?.Plots.resize(element);
     }
   }
+}
+
+/** The period of a stored or selected value, one day when it names none. */
+function toPeriod(value: unknown): WatchlistTreemapPeriod {
+  return WATCHLIST_TREEMAP_PERIODS.find((period) => period === value) ?? 'DAY_1';
 }
 
 /** Chart element after Plotly has attached its event emitter. */

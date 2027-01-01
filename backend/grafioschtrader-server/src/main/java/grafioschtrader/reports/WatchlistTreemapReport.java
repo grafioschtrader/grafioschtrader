@@ -24,6 +24,7 @@ import grafioschtrader.reports.WatchlistTreemapBuilder.Amount;
 import grafioschtrader.reports.WatchlistTreemapBuilder.SectorGrouping;
 import grafioschtrader.reportviews.securitycurrency.WatchlistTreemap;
 import grafioschtrader.repository.CurrencypairJpaRepository;
+import grafioschtrader.repository.HistoryquoteJpaRepository;
 import grafioschtrader.repository.SecurityFundamentalJpaRepository;
 import grafioschtrader.sector.SectorReportDataService;
 import grafioschtrader.service.PriceFreshnessService;
@@ -31,20 +32,27 @@ import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.FundamentalMetric;
 import grafioschtrader.types.SectorGroup;
 import grafioschtrader.types.SpecialInvestmentInstruments;
+import grafioschtrader.types.WatchlistTreemapPeriod;
 
 /**
  * Loads what the market map of a watchlist is calculated from and hands it to {@link WatchlistTreemapBuilder}: share
- * counts, market capitalisations, exchange rates into the main currency of the tenant and the closing times of the
- * exchanges.
+ * counts, market capitalisations, exchange rates into the main currency of the tenant, the closing times of the
+ * exchanges and the prices at the start of the period.
  */
 @Service
 public class WatchlistTreemapReport {
+
+  /** An older close says nothing about the start of the period, for example when the history has a gap. */
+  private static final int MAX_DAYS_BEFORE_START = 10;
 
   @Autowired
   private SecurityFundamentalJpaRepository securityFundamentalJpaRepository;
 
   @Autowired
   private CurrencypairJpaRepository currencypairJpaRepository;
+
+  @Autowired
+  private HistoryquoteJpaRepository historyquoteJpaRepository;
 
   @Autowired
   private PriceFreshnessService priceFreshnessService;
@@ -64,6 +72,8 @@ public class WatchlistTreemapReport {
   /**
    * Calculates the market map.
    *
+   * @param idWatchlist       the ID of the watchlist
+   * @param period            the period of the price change
    * @param securities        the securities of the watchlist with current prices
    * @param currencypairCount the number of currency pairs of the watchlist, which never get a tile
    * @param heldIds           the securities the tenant ever held, with an open or closed transaction
@@ -72,20 +82,35 @@ public class WatchlistTreemapReport {
    * @param today             the calendar day of the client
    * @return the market map, never null
    */
-  public WatchlistTreemap calculate(List<Security> securities, int currencypairCount, Set<Integer> heldIds,
-      String mainCurrency, Language language, LocalDate today) {
+  public WatchlistTreemap calculate(Integer idWatchlist, WatchlistTreemapPeriod period, List<Security> securities,
+      int currencypairCount, Set<Integer> heldIds, String mainCurrency, Language language, LocalDate today) {
     List<Security> stocks = securities.stream().filter(security -> isActiveDirectStock(security, today)).toList();
     int notApplicableCount = securities.size() - stocks.size() + currencypairCount;
     if (stocks.isEmpty()) {
-      return new WatchlistTreemap(mainCurrency, notApplicableCount, List.of(), List.of(), List.of());
+      return new WatchlistTreemap(period, mainCurrency, notApplicableCount, List.of(), List.of(), List.of());
     }
     List<Integer> ids = stocks.stream().map(Security::getIdSecuritycurrency).toList();
     Map<Integer, Double> shares = loadShares(ids, today);
     Map<Integer, Amount> marketCaps = loadMarketCaps(ids, today);
     LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
-    return WatchlistTreemapBuilder.build(new WatchlistTreemapBuilder.Input(stocks, shares, marketCaps,
-        loadRates(stocks, marketCaps, mainCurrency, today), loadCloses(stocks, today, now), heldIds, mainCurrency,
-        language, notApplicableCount, now), features.isSector() ? loadSectors(stocks, language) : null);
+    return WatchlistTreemapBuilder.build(
+        new WatchlistTreemapBuilder.Input(period, stocks, loadStartPrices(idWatchlist, period, today), shares,
+            marketCaps, loadRates(stocks, marketCaps, mainCurrency, today), loadCloses(stocks, today, now), heldIds,
+            mainCurrency, language, notApplicableCount, now),
+        features.isSector() ? loadSectors(stocks, language) : null);
+  }
+
+  /** The close at the start of the period per instrument of the watchlist, empty for the period without start price. */
+  private Map<Integer, Double> loadStartPrices(Integer idWatchlist, WatchlistTreemapPeriod period, LocalDate today) {
+    Map<Integer, Double> startPrices = new HashMap<>();
+    if (period.hasStartPrice()) {
+      LocalDate start = period.startDate(today);
+      LocalDate oldest = start.minusDays(MAX_DAYS_BEFORE_START);
+      historyquoteJpaRepository.getCertainOrOlderDayInHistorquoteForSecuritycurrencyByWatchlist(idWatchlist, start)
+          .stream().filter(quote -> !quote.getDate().isBefore(oldest))
+          .forEach(quote -> startPrices.put(quote.getIdSecuritycurrency(), quote.getClose()));
+    }
+    return startPrices;
   }
 
   private SectorGrouping loadSectors(List<Security> stocks, Language language) {

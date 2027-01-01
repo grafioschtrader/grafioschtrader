@@ -23,6 +23,7 @@ describe('Watchlist market map', () => {
     const first = node('sec/1', 'grp/1', 1);
     const second = node('sec/2', 'grp/2', 2);
     const map: WatchlistTreemap = {
+      period: 'DAY_1',
       mainCurrency: 'CHF',
       notApplicableCount: 0,
       excluded: [],

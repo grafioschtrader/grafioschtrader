@@ -1,5 +1,6 @@
 package grafioschtrader.reports;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -21,6 +22,7 @@ import grafioschtrader.reportviews.securitycurrency.WatchlistTreemapExcluded;
 import grafioschtrader.reportviews.securitycurrency.WatchlistTreemapNode;
 import grafioschtrader.types.SectorGroup;
 import grafioschtrader.types.WatchlistTreemapNodeType;
+import grafioschtrader.types.WatchlistTreemapPeriod;
 
 /**
  * Builds the market map of a watchlist from its loaded stocks. It has no database access, so every rule can be checked
@@ -29,9 +31,13 @@ import grafioschtrader.types.WatchlistTreemapNodeType;
  * <li>A company listed several times in the watchlist gets one tile: its listing with the newest price.</li>
  * <li>A tile is dropped when its price is more than an hour older than its reference time, the earlier of the newest
  * price of the watchlist and the close of the newest opened session of its exchange. During a session that is the
- * newest price; on a closed market a price from the close stays in, although other connectors date it later.</li>
+ * newest price; on a closed market a price from the close stays in, although other connectors date it later. Over a
+ * longer period a price may be some days older, because that hardly moves the change.</li>
  * <li>The area is the share count times the price, otherwise the market capitalisation stated by the data source,
  * converted into the main currency of the tenant. The colour stays the change in the currency of the listing.</li>
+ * <li>The change of a group is weighted by the capitalisation at the start of the period. That is the current one
+ * without the price change, so it needs no historical share count. Weighting by the current capitalisation would favour
+ * the winners, by several percentage points from three months on.</li>
  * </ul>
  * A stock that cannot be drawn is returned in the excluded list with its reason.
  */
@@ -41,8 +47,10 @@ public final class WatchlistTreemapBuilder {
   static final String REASON_CHANGE_STALE = "TREEMAP_CHANGE_STALE";
   static final String REASON_MARKET_CAP_MISSING = "TREEMAP_MARKET_CAP_MISSING";
   static final String REASON_PRICE_MISSING = "TREEMAP_PRICE_MISSING";
+  static final String REASON_START_PRICE_MISSING = "TREEMAP_START_PRICE_MISSING";
 
-  private static final long MAX_MINUTES_BEHIND_REFERENCE = 60;
+  private static final Duration MAX_BEHIND_REFERENCE_DAY = Duration.ofMinutes(60);
+  private static final Duration MAX_BEHIND_REFERENCE_PERIOD = Duration.ofDays(4);
   private static final String ROOT_ID = "root";
   private static final String GROUP_PREFIX = "grp/";
   private static final String SECURITY_PREFIX = "sec/";
@@ -62,7 +70,9 @@ public final class WatchlistTreemapBuilder {
   /**
    * Everything the market map is calculated from.
    *
+   * @param period             period of the price change
    * @param stocks             the active direct stocks of the watchlist, with current price and change
+   * @param startPrices        close at the start of the period per security; absent when unknown, unused for one day
    * @param shares             selected share count per security
    * @param marketCaps         market capitalisation stated by the data source per security
    * @param ratesToMain        rate into the main currency per foreign currency; a currency without rate is absent
@@ -73,12 +83,18 @@ public final class WatchlistTreemapBuilder {
    * @param notApplicableCount instruments of the watchlist that are no active direct stocks
    * @param now                the current time in UTC
    */
-  public record Input(List<Security> stocks, Map<Integer, Double> shares, Map<Integer, Amount> marketCaps,
-      Map<String, Double> ratesToMain, Map<Integer, LocalDateTime> closes, Set<Integer> heldIds, String mainCurrency,
-      Language language, int notApplicableCount, LocalDateTime now) {
+  public record Input(WatchlistTreemapPeriod period, List<Security> stocks, Map<Integer, Double> startPrices,
+      Map<Integer, Double> shares, Map<Integer, Amount> marketCaps, Map<String, Double> ratesToMain,
+      Map<Integer, LocalDateTime> closes, Set<Integer> heldIds, String mainCurrency, Language language,
+      int notApplicableCount, LocalDateTime now) {
   }
 
-  private record Tile(Security security, double capMC) {
+  private record Tile(Security security, double capMC, double change) {
+    /** The capitalisation before the price change, with the current share count and exchange rate. */
+    double startCapMC() {
+      return capMC / (1 + change / 100);
+    }
+
     String id() {
       return SECURITY_PREFIX + security.getIdSecuritycurrency();
     }
@@ -109,8 +125,8 @@ public final class WatchlistTreemapBuilder {
             reason != null ? reason : missingValueReason(security, input)));
       }
     }
-    return new WatchlistTreemap(input.mainCurrency(), input.notApplicableCount(), createNodes(tiles, input), excluded,
-        sectors == null ? List.of() : sectorGroups(tiles, sectors));
+    return new WatchlistTreemap(input.period(), input.mainCurrency(), input.notApplicableCount(),
+        createNodes(tiles, input), excluded, sectors == null ? List.of() : sectorGroups(tiles, sectors));
   }
 
   /** The newest price time of the stocks, ignoring a time in the future so that it cannot shift the reference. */
@@ -128,10 +144,28 @@ public final class WatchlistTreemapBuilder {
   }
 
   private static String reasonWithoutCapitalisation(Security security, Input input, LocalDateTime newest) {
-    if (security.getSChangePercentage() == null) {
-      return REASON_CHANGE_MISSING;
+    if (change(security, input) == null) {
+      if (!input.period().hasStartPrice()) {
+        return REASON_CHANGE_MISSING;
+      }
+      return hasPrice(security) ? REASON_START_PRICE_MISSING : REASON_PRICE_MISSING;
     }
     return isFresh(security, input, newest) ? null : REASON_CHANGE_STALE;
+  }
+
+  private static boolean hasPrice(Security security) {
+    return security.getSLast() != null && security.getSLast() > 0;
+  }
+
+  /** @return the change over the period in percent, null when it is unknown or no possible change of a price */
+  private static Double change(Security security, Input input) {
+    Double change = security.getSChangePercentage();
+    if (input.period().hasStartPrice()) {
+      Double startPrice = input.startPrices().get(security.getIdSecuritycurrency());
+      change = startPrice == null || startPrice <= 0 || !hasPrice(security) ? null
+          : (security.getSLast() / startPrice - 1) * 100;
+    }
+    return change == null || !Double.isFinite(change) || change <= -100 ? null : change;
   }
 
   private static boolean isFresh(Security security, Input input, LocalDateTime newest) {
@@ -140,12 +174,13 @@ public final class WatchlistTreemapBuilder {
     }
     LocalDateTime close = input.closes().get(security.getIdSecuritycurrency());
     LocalDateTime reference = close != null && close.isBefore(newest) ? close : newest;
-    return !security.getSTimestamp().isBefore(reference.minusMinutes(MAX_MINUTES_BEHIND_REFERENCE));
+    Duration tolerance = input.period().hasStartPrice() ? MAX_BEHIND_REFERENCE_PERIOD : MAX_BEHIND_REFERENCE_DAY;
+    return !security.getSTimestamp().isBefore(reference.minus(tolerance));
   }
 
   private static Amount marketCap(Security security, Input input) {
     Double shares = input.shares().get(security.getIdSecuritycurrency());
-    if (shares != null && security.getSLast() != null && security.getSLast() > 0) {
+    if (shares != null && hasPrice(security)) {
       return new Amount(shares * security.getSLast(), security.getCurrency());
     }
     return input.marketCaps().get(security.getIdSecuritycurrency());
@@ -167,7 +202,7 @@ public final class WatchlistTreemapBuilder {
       return null;
     }
     double capMC = amount.value() * rate;
-    return capMC > 0 && Double.isFinite(capMC) ? new Tile(security, capMC) : null;
+    return capMC > 0 && Double.isFinite(capMC) ? new Tile(security, capMC, change(security, input)) : null;
   }
 
   private static String missingValueReason(Security security, Input input) {
@@ -221,7 +256,7 @@ public final class WatchlistTreemapBuilder {
   private static WatchlistTreemapNode stockNode(String groupId, Tile tile, Input input) {
     Security security = tile.security();
     return new WatchlistTreemapNode(tile.id(), groupId, WatchlistTreemapNodeType.SECURITY, security.getName(),
-        tile.capMC(), tile.capMC(), security.getSChangePercentage(), security.getIdSecuritycurrency(),
+        tile.capMC(), tile.capMC(), DataBusinessHelper.roundPercentage(tile.change()), security.getIdSecuritycurrency(),
         security.getCurrency(), security.getSTimestamp(), security.getResolvedLogo(),
         input.heldIds().contains(security.getIdSecuritycurrency()));
   }
@@ -236,7 +271,7 @@ public final class WatchlistTreemapBuilder {
   }
 
   private static double weightedChange(List<Tile> tiles) {
-    double weighted = tiles.stream().mapToDouble(t -> t.capMC() * t.security().getSChangePercentage()).sum();
-    return DataBusinessHelper.roundPercentage(weighted / totalCap(tiles));
+    double startCap = tiles.stream().mapToDouble(Tile::startCapMC).sum();
+    return DataBusinessHelper.roundPercentage((totalCap(tiles) / startCap - 1) * 100);
   }
 }

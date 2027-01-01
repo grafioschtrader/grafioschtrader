@@ -4,10 +4,20 @@ import { ShowRecordConfigBase } from '../../lib/datashowbase/show.record.config.
 import { ColumnConfig } from '../../lib/datashowbase/column.config';
 import { DataType } from '../../lib/dynamic-form/models/data.type';
 import { AppHelper } from '../../lib/helper/app.helper';
-import { WatchlistTreemap, WatchlistTreemapNode } from '../model/watchlist-treemap';
+import { WatchlistTreemap, WatchlistTreemapNode, WatchlistTreemapPeriod } from '../model/watchlist-treemap';
 
-/** Changes beyond this percentage take the end colour, so that a single outlier does not bleach the other tiles. */
-const COLOR_LIMIT_PERCENTAGE = 3;
+/**
+ * Changes beyond this percentage take the end colour, so that a single outlier does not bleach the other tiles. The
+ * limit grows with the period like the usual spread of the changes, otherwise nearly every tile would take an end colour.
+ */
+const COLOR_LIMIT_PERCENTAGE: Record<WatchlistTreemapPeriod, number> = {
+  DAY_1: 3,
+  DAYS_5: 5,
+  MONTH_1: 10,
+  MONTHS_3: 20,
+  MONTHS_6: 30,
+  YEAR_1: 50
+};
 const LOSS_COLOR = '#b3261e';
 const NEUTRAL_COLOR = '#5f6368';
 const GAIN_COLOR = '#1e8e3e';
@@ -48,6 +58,7 @@ export class WatchlistTreemapChart {
    */
   getChartDefinition(rootLabel: string, treemap: WatchlistTreemap): { data: any[]; layout: any } {
     const nodes = treemap.nodes;
+    const colorLimit = COLOR_LIMIT_PERCENTAGE[treemap.period];
     const data = [
       {
         type: 'treemap',
@@ -64,9 +75,9 @@ export class WatchlistTreemapChart {
             [0.5, NEUTRAL_COLOR],
             [1, GAIN_COLOR]
           ],
-          cmin: -COLOR_LIMIT_PERCENTAGE,
+          cmin: -colorLimit,
           cmid: 0,
-          cmax: COLOR_LIMIT_PERCENTAGE,
+          cmax: colorLimit,
           showscale: true,
           colorbar: { ticksuffix: ' %', thickness: 12 },
           pad: GROUP_PADDING

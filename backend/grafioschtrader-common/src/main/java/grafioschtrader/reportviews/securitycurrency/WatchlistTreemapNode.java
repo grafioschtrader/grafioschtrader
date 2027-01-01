@@ -22,8 +22,8 @@ public record WatchlistTreemapNode(
     @Schema(description = "Area in main currency: the market capitalisation of a stock, 0 for other nodes") double valueMC,
     @Schema(description = "Market capitalisation in main currency, for other nodes the sum of their stocks") double totalValueMC,
     @Schema(description = """
-        Price change in percent in the currency of the listing; for other nodes the change of their stocks weighted by
-        market capitalisation""") double changePercentage,
+        Price change over the period in percent in the currency of the listing; for other nodes the change of their
+        stocks weighted by market capitalisation at the start of the period""") double changePercentage,
     @Schema(description = "Stock nodes only") Integer idSecuritycurrency,
     @Schema(description = "Stock nodes only: currency of the listing, used by the price chart of the context menu") String currency,
     @Schema(description = "Stock nodes only: UTC time of the price") @JsonFormat(pattern = BaseConstants.STANDARD_DATE_TIME_FORMAT) LocalDateTime timestamp,

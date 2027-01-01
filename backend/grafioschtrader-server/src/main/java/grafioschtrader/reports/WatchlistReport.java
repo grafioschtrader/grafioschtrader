@@ -74,6 +74,7 @@ import grafioschtrader.service.PriceFreshnessService;
 import grafioschtrader.service.WatchlistPriceUpdateService;
 import grafioschtrader.service.WatchlistPriceUpdateService.PriceUpdateClaim;
 import grafioschtrader.types.LastpriceOrigin;
+import grafioschtrader.types.WatchlistTreemapPeriod;
 import grafioschtrader.udffill.UDFFillService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -449,11 +450,12 @@ public class WatchlistReport {
    * Loads the same current prices as performance, then builds the market map of the stocks of the watchlist.
    *
    * @param idWatchlist the ID of the watchlist
+   * @param period      the period of the price change
    * @return the market map in the main currency of the tenant
    * @throws SecurityException if the watchlist does not belong to the tenant of the user
    */
   @Transactional
-  public WatchlistTreemap getWatchlistTreemap(Integer idWatchlist) {
+  public WatchlistTreemap getWatchlistTreemap(Integer idWatchlist, WatchlistTreemapPeriod period) {
     User user = (User) SecurityContextHolder.getContext().getAuthentication().getDetails();
     LocalDate today = ClientClock.today();
     var updated = updateWatchlistPrices(idWatchlist, user.getIdTenant(), today);
@@ -465,7 +467,7 @@ public class WatchlistReport {
     Set<Integer> heldIds = Arrays.stream(watchlistJpaRepository
         .watchlistSecuritiesHasOpenOrClosedTransactionForThisTenant(idWatchlist, user.getIdTenant())).boxed()
         .collect(Collectors.toSet());
-    return treemapReport.calculate(securities.stream().map(p -> p.securitycurrency).toList(),
+    return treemapReport.calculate(idWatchlist, period, securities.stream().map(p -> p.securitycurrency).toList(),
         prices.currencypairs.size(), heldIds, tenantJpaRepository.getReferenceById(user.getIdTenant()).getCurrency(),
         user.getLanguage(), today);
   }

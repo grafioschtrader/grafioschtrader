@@ -34,6 +34,7 @@ import grafioschtrader.reportviews.securitycurrency.SecuritycurrencyUDFGroup;
 import grafioschtrader.repository.WatchlistJpaRepository;
 import grafioschtrader.search.SecuritycurrencySearch;
 import grafioschtrader.types.WatchlistMoveStatus;
+import grafioschtrader.types.WatchlistTreemapPeriod;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -57,12 +58,13 @@ public class WatchlistResource extends UpdateCreateDeleteWithTenantResource<Watc
   }
 
   @Operation(summary = "Returns the market map of the stocks of a watchlist", description = """
-      The area of a tile is the market capitalisation in the main currency of the tenant, its colour the current price
-      change. Current prices are loaded first. Stocks are grouped by asset class and, when enabled, also by sector
-      using the same prices.""", tags = { Watchlist.TABNAME })
+      The area of a tile is the current market capitalisation in the main currency of the tenant, its colour the price
+      change over the period, by default of the newest trading session. Current prices are loaded first. Stocks are
+      grouped by asset class and, when enabled, also by sector using the same prices.""", tags = { Watchlist.TABNAME })
   @GetMapping(value = "/{idWatchlist}/treemap", produces = APPLICATION_JSON_VALUE)
-  public grafioschtrader.reportviews.securitycurrency.WatchlistTreemap treemap(@PathVariable Integer idWatchlist) {
-    return watchlistReport.getWatchlistTreemap(idWatchlist);
+  public grafioschtrader.reportviews.securitycurrency.WatchlistTreemap treemap(@PathVariable Integer idWatchlist,
+      @Parameter(description = "Period of the price change") @RequestParam(defaultValue = "DAY_1") WatchlistTreemapPeriod period) {
+    return watchlistReport.getWatchlistTreemap(idWatchlist, period);
   }
 
   public WatchlistResource() {

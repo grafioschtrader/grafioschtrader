@@ -19,6 +19,7 @@ import { IntraHistoricalWatchlistProblem } from '../model/intra.historical.watch
 import { WatchlistMoveStatus } from '../model/watchlist.move.status';
 import { BaseSettings } from '../../lib/base.settings';
 import { securitycurrencySearchParams } from '../../securitycurrency/service/securitycurrency.search.params';
+import type { WatchlistTreemapPeriod } from '../model/watchlist-treemap';
 
 @Service()
 export class WatchlistService
@@ -29,11 +30,13 @@ export class WatchlistService
    * Builds the request of the market map of a watchlist; it also loads current prices on the server.
    *
    * @param idWatchlist - The watchlist
+   * @param period - Period of the price change
    * @returns The request descriptor for an httpResource
    */
-  getWatchlistTreemapRequest(idWatchlist: number) {
+  getWatchlistTreemapRequest(idWatchlist: number, period: WatchlistTreemapPeriod) {
     return {
       url: `${BaseSettings.API_ENDPOINT}${AppSettings.WATCHLIST_KEY}/${idWatchlist}/treemap`,
+      params: { period },
       headers: this.prepareHeaders()
     } satisfies HttpResourceRequest;
   }

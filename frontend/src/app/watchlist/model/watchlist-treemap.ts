@@ -2,11 +2,18 @@ import type { InstrumentLogoRefDto } from '../../shared/securitycurrency/instrum
 
 export type WatchlistTreemapGrouping = 'ASSETCLASS' | 'SECTOR';
 
+/** Periods of the price change in display order. The names are also the translation keys of their labels. */
+export const WATCHLIST_TREEMAP_PERIODS = ['DAY_1', 'DAYS_5', 'MONTH_1', 'MONTHS_3', 'MONTHS_6', 'YEAR_1'] as const;
+
+export type WatchlistTreemapPeriod = (typeof WATCHLIST_TREEMAP_PERIODS)[number];
+
 /**
  * Market map of the stocks of a watchlist. Built by the backend as a flat node list; the client only maps it to a
  * Plotly treemap trace.
  */
 export interface WatchlistTreemap {
+  /** Period of every price change. */
+  period: WatchlistTreemapPeriod;
   /** Main currency of the tenant, the currency of every area. */
   mainCurrency: string;
   /** Number of instruments of the watchlist that are no active direct stocks. */
@@ -37,7 +44,10 @@ export interface WatchlistTreemapNode {
   valueMC: number;
   /** Market capitalisation in main currency, for other nodes the sum of their stocks. */
   totalValueMC: number;
-  /** Price change in percent; for other nodes the change of their stocks weighted by market capitalisation. */
+  /**
+   * Price change over the period in percent; for other nodes the change of their stocks weighted by market
+   * capitalisation at the start of the period.
+   */
   changePercentage: number;
   /** Stock nodes only. */
   idSecuritycurrency: number | null;
