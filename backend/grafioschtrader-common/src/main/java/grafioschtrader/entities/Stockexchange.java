@@ -8,7 +8,7 @@ package grafioschtrader.entities;
 
 import java.io.Serializable;
 import java.time.DayOfWeek;
-import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -354,119 +354,52 @@ public class Stockexchange extends Auditable implements Serializable {
     return LocalTime.now(ZoneId.of(timeZone));
   }
 
-  @JsonIgnore
-  public boolean isNowOpenExchange() {
-    ZonedDateTime zonedDateTime = ZonedDateTime.now(ZoneId.of(timeZone));
-    if (zonedDateTime.getDayOfWeek() != DayOfWeek.SATURDAY && zonedDateTime.getDayOfWeek() != DayOfWeek.SUNDAY) {
-      LocalTime lcMpw = zonedDateTime.toLocalTime();
-      boolean isBetweenOpenAndCloseStrictlySpeaking = !lcMpw.isBefore(timeOpen) && lcMpw.isBefore(timeClose);
-      if (timeOpen.isAfter(timeClose)) {
-        return !isBetweenOpenAndCloseStrictlySpeaking;
-      } else {
-        return isBetweenOpenAndCloseStrictlySpeaking;
-      }
-    }
-    return false;
-  }
-
-//@formatter:off
   /**
-   * Returns the number of minutes since the exchange last closed in the configured time zone.
-   * If the exchange is currently open, returns a negative value indicating the minutes
-   * remaining until the next closing time.
-   * <p>
-   * The calculation accounts for:
-   * <ul>
-   *   <li>Overnight closures (wrapping negative intervals into the next trading day).</li>
-   *   <li>Sunday closures (adds 24 hours to represent the weekend gap).</li>
-   *   <li>Monday pre-market period (adds 24 hours if the current time is before opening).</li>
-   * </ul>
-   * </p>
+   * Returns the most recent close of this exchange whose prices the data sources are expected to have, because at least
+   * {@link GlobalConstants#WAIT_AFTER_SE_CLOSE_FOR_UPDATE_IN_MINUTES} have passed since. Saturdays and Sundays have no
+   * close. Exchange holidays are not known here, so the date may be one.
    *
-   * @return the number of minutes since market close (positive), or negative minutes until next close if market is open
+   * @param now the point in time to look back from
+   * @return date and time of the close in the time zone of the exchange
    */
-//@formatter:on
-  @JsonIgnore
-  public int getClosedMinuntes() {
-    LocalDateTime nowTimeZone = LocalDateTime.now(ZoneId.of(timeZone));
-    int closedMinutes = (int) Duration.between(timeClose, nowTimeZone.toLocalTime()).toMinutes();
-    closedMinutes = isNowOpenExchange() || closedMinutes > 0 ? closedMinutes : 24 * 60 + closedMinutes;
-    closedMinutes += nowTimeZone.getDayOfWeek() == DayOfWeek.SATURDAY ? 24 * 60 : 0;
-    closedMinutes += nowTimeZone.getDayOfWeek() == DayOfWeek.SUNDAY ? 24 * 60 : 0;
-    closedMinutes += nowTimeZone.getDayOfWeek() == DayOfWeek.MONDAY && nowTimeZone.toLocalTime().isBefore(timeOpen)
-        ? 24 * 60
-        : 0;
-    return closedMinutes;
+  public LocalDateTime getLastSettledClose(Instant now) {
+    LocalDateTime latestClose = now.atZone(ZoneId.of(timeZone)).toLocalDateTime()
+        .minusMinutes(GlobalConstants.WAIT_AFTER_SE_CLOSE_FOR_UPDATE_IN_MINUTES);
+    LocalDate day = latestClose.toLocalTime().isBefore(timeClose) ? latestClose.toLocalDate().minusDays(1)
+        : latestClose.toLocalDate();
+    while (isWeekend(day)) {
+      day = day.minusDays(1);
+    }
+    return LocalDateTime.of(day, timeClose);
   }
 
   /**
-   * Determines whether there may be new price data available since the last update. This method checks if a trading
-   * session has completed since the last direct price update, indicating that new end-of-day prices might be available.
-   * <p>
-   * The method compares the most recent market close datetime against the last update timestamp, properly handling:
-   * <ul>
-   * <li>Late close times that result in eligibility windows crossing midnight</li>
-   * <li>Weekend market closures (Saturday/Sunday)</li>
-   * <li>Pre-market hours on weekdays</li>
-   * </ul>
+   * Returns when the prices of the next close can be requested, which is the waiting time after that close.
    *
-   * @return true if the most recent market close occurred after the last price update, false otherwise
+   * @param now the point in time to look ahead from
+   * @return the first such point in time after {@code now}
    */
-  @JsonIgnore
-  public boolean mayHavePriceUpdateSinceLastClose() {
-    if (lastDirectPriceUpdate == null) {
-      return true;
+  public Instant getNextPriceUpdateTime(Instant now) {
+    LocalDate day = getLastSettledClose(now).toLocalDate().plusDays(1);
+    while (isWeekend(day)) {
+      day = day.plusDays(1);
     }
-
-    ZoneId zoneLocal = ZoneId.of(timeZone);
-    LocalDateTime nowLocal = LocalDateTime.now(zoneLocal);
-
-    // Convert lastDirectPriceUpdate from UTC to exchange's local timezone
-    LocalDateTime ldpuLocal = lastDirectPriceUpdate.atZone(ZoneOffset.UTC).withZoneSameInstant(zoneLocal)
-        .toLocalDateTime();
-
-    // Calculate the most recent market close datetime
-    LocalDateTime mostRecentClose = calculateMostRecentCloseDateTime(nowLocal);
-
-    // If the most recent market close is after the last update, there may be new prices
-    return mostRecentClose.isAfter(ldpuLocal);
+    return LocalDateTime.of(day, timeClose).plusMinutes(GlobalConstants.WAIT_AFTER_SE_CLOSE_FOR_UPDATE_IN_MINUTES)
+        .atZone(ZoneId.of(timeZone)).toInstant();
   }
 
   /**
-   * Calculates the datetime of the most recent market close relative to the given local time. This method properly
-   * handles weekends and determines whether the current time is before or after today's scheduled close.
+   * Determines whether the prices of the most recent close can be requested but have not been yet.
    *
-   * @param nowLocal the current datetime in the exchange's local timezone
-   * @return the datetime of the most recent market close
+   * @param now the point in time of the check
+   * @return true when no price update ran since the waiting time after that close is over
    */
-  private LocalDateTime calculateMostRecentCloseDateTime(LocalDateTime nowLocal) {
-    LocalDate today = nowLocal.toLocalDate();
-    DayOfWeek dow = today.getDayOfWeek();
+  public boolean isPriceUpdateDue(Instant now) {
+    return !isSessionCoveredByLastPriceUpdate(getLastSettledClose(now).toLocalDate());
+  }
 
-    // Handle weekends: most recent close was Friday
-    if (dow == DayOfWeek.SATURDAY) {
-      return LocalDateTime.of(today.minusDays(1), timeClose);
-    }
-    if (dow == DayOfWeek.SUNDAY) {
-      return LocalDateTime.of(today.minusDays(2), timeClose);
-    }
-
-    // Weekday: check if we're past today's close time
-    if (!nowLocal.toLocalTime().isBefore(timeClose)) {
-      // At or after close - most recent close is today
-      return LocalDateTime.of(today, timeClose);
-    }
-
-    // Before close - most recent close was the previous trading day
-    LocalDate previousDay = today.minusDays(1);
-    DayOfWeek prevDow = previousDay.getDayOfWeek();
-    if (prevDow == DayOfWeek.SUNDAY) {
-      previousDay = previousDay.minusDays(2);
-    } else if (prevDow == DayOfWeek.SATURDAY) {
-      previousDay = previousDay.minusDays(1);
-    }
-
-    return LocalDateTime.of(previousDay, timeClose);
+  private static boolean isWeekend(LocalDate day) {
+    return day.getDayOfWeek() == DayOfWeek.SATURDAY || day.getDayOfWeek() == DayOfWeek.SUNDAY;
   }
 
   /**

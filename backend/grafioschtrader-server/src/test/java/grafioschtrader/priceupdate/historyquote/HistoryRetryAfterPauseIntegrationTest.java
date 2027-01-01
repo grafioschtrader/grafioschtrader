@@ -1,6 +1,8 @@
 package grafioschtrader.priceupdate.historyquote;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.LocalDate;
@@ -68,9 +70,32 @@ class HistoryRetryAfterPauseIntegrationTest {
         due.stream().sorted((a, b) -> a.getIdSecuritycurrency() - b.getIdSecuritycurrency()).toList());
 
     int idStockexchange = pauseOver.getStockexchange().getIdStockexchange();
-    assertEquals(
-        due.stream().filter(s -> s.getStockexchange().getIdStockexchange() == idStockexchange).count(), connectorThru
-            .findDueAfterPause(List.of(idStockexchange)).stream().filter(p -> cases.contains(p.securityCurrency())).count());
+    assertEquals(due.stream().filter(s -> s.getStockexchange().getIdStockexchange() == idStockexchange).count(),
+        connectorThru.findDueAfterPause(List.of(idStockexchange)).stream()
+            .filter(p -> cases.contains(p.securityCurrency())).count());
+  }
+
+  @Test
+  @DisplayName("After the close of an exchange only its own instruments without prices are requested")
+  void emptyInstrumentsAreLimitedToTheExchange() {
+    List<Security> cases = em.createQuery("""
+        SELECT s FROM Security s WHERE s.idConnectorHistory IS NOT NULL
+        ORDER BY s.stockexchange.idStockexchange, s.idSecuritycurrency""", Security.class).getResultList();
+    Security first = cases.getFirst();
+    Security last = cases.getLast();
+    Integer idStockexchange = first.getStockexchange().getIdStockexchange();
+    assertNotEquals(idStockexchange, last.getStockexchange().getIdStockexchange());
+    for (Security security : List.of(first, last)) {
+      prepare(security, 0, 0, null);
+      em.createQuery("DELETE FROM Historyquote h WHERE h.idSecuritycurrency = ?1")
+          .setParameter(1, security.getIdSecuritycurrency()).executeUpdate();
+    }
+
+    var connectorThru = new HistoryquoteThruConnector<>(em, parameters, List.of(), historyAccess, Security.class, null);
+    assertTrue(connectorThru.findEmptyHistoryquote(null).containsAll(List.of(first, last)));
+    List<Security> ofExchange = connectorThru.findEmptyHistoryquote(List.of(idStockexchange));
+    assertTrue(ofExchange.contains(first));
+    assertFalse(ofExchange.contains(last));
   }
 
   @Test
@@ -84,8 +109,8 @@ class HistoryRetryAfterPauseIntegrationTest {
         ORDER BY s.idSecuritycurrency""", Security.class).setParameter(1, today).setMaxResults(1).getResultList()
         .getFirst();
     Integer id = before.getIdSecuritycurrency();
-    transaction.executeWithoutResult(
-        _ -> prepare(em.find(Security.class, id), parameters.getMaxHistoryRetry(), 1, today));
+    transaction
+        .executeWithoutResult(_ -> prepare(em.find(Security.class, id), parameters.getMaxHistoryRetry(), 1, today));
     try {
       var connectorThru = new HistoryquoteThruConnector<>(em, parameters, List.of(), historyAccess, Security.class,
           null);

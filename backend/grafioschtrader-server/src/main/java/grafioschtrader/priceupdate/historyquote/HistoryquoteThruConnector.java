@@ -40,7 +40,6 @@ import grafioschtrader.types.AssetclassType;
 import grafioschtrader.types.HistoryquoteCreateType;
 import grafioschtrader.types.SpecialInvestmentInstruments;
 import jakarta.persistence.EntityManager;
-import jakarta.persistence.TypedQuery;
 
 /**
  * Update or load historical prices thru the connector for securities or currency pair.
@@ -284,21 +283,21 @@ public class HistoryquoteThruConnector<S extends Securitycurrency<S>> extends Ba
 
   /**
    * Requests the instruments again whose pause after exhausted retries is over. With GTNet this must run before its
-   * fallback: prices a peer has just delivered would leave nothing to request, and the connector would never be found to
-   * work again.
+   * fallback: prices a peer has just delivered would leave nothing to request, and the connector would never be found
+   * to work again.
    *
    * @param idsStockexchange list of stock exchange IDs to filter by (null or empty = all instruments)
    * @return the instruments whose connector answered
    */
   List<S> retryAfterPause(List<Integer> idsStockexchange) {
-    final List<PausedInstrument<S>> due = findDueAfterPause(idsStockexchange);
+    final List<InstrumentWithLastDate<S>> due = findDueAfterPause(idsStockexchange);
     if (due.isEmpty()) {
       return new ArrayList<>();
     }
     log.info("{} instruments of {} are due for a further attempt after a pause", due.size(),
         entityType.getSimpleName());
     final List<S> catchUp = catchUpEmptyHistoryquote(
-        due.stream().filter(paused -> paused.date() == null).map(PausedInstrument::securityCurrency).toList());
+        due.stream().filter(paused -> paused.date() == null).map(InstrumentWithLastDate::securityCurrency).toList());
     catchUp.addAll(fillHistoryquoteForSecuritiesCurrencies(
         due.stream().filter(paused -> paused.date() != null).collect(Collectors.toList()), LocalDate.now(),
         idsStockexchange != null && !idsStockexchange.isEmpty()));
@@ -306,44 +305,56 @@ public class HistoryquoteThruConnector<S extends Securitycurrency<S>> extends Ba
   }
 
   /**
-   * Finds the instruments that have reached {@code gt.history.retry} and whose pause is over. One that reached the limit
-   * without a pause being recorded, for example before this setting existed, is due at once. Expired securities are left
-   * out.
+   * Finds the instruments that have reached {@code gt.history.retry} and whose pause is over. One that reached the
+   * limit without a pause being recorded, for example before this setting existed, is due at once. Expired securities
+   * are left out.
    *
    * <p>
    * The rows are read with {@code getResultList()} and not as a stream: the daily job calls this without a transaction,
    * and the shared entity manager is then closed before a result stream is consumed.
    * </p>
    */
-  List<PausedInstrument<S>> findDueAfterPause(List<Integer> idsStockexchange) {
+  List<InstrumentWithLastDate<S>> findDueAfterPause(List<Integer> idsStockexchange) {
     final HistoryRetryPauses pauses = globalparametersService.getHistoryRetryPauses();
     if (pauses.days().isEmpty()) {
       return List.of();
     }
     final LocalDate today = LocalDate.now();
     return entityManager
-        .createQuery("SELECT s, MAX(h.date) FROM " + entityType.getSimpleName() + " s LEFT JOIN s.historyquoteList h "
-            + "WHERE s.idConnectorHistory IS NOT NULL AND s.retryHistoryLoad >= ?1 AND (s.historyNextAttempt <= ?2 "
-            + "OR (s.historyNextAttempt IS NULL AND s.historyPauseStep < ?3)) GROUP BY s.idSecuritycurrency",
+        .createQuery(
+            "SELECT s, MAX(h.date) FROM " + entityType.getSimpleName() + " s LEFT JOIN s.historyquoteList h "
+                + "WHERE s.idConnectorHistory IS NOT NULL AND s.retryHistoryLoad >= ?1 AND (s.historyNextAttempt <= ?2 "
+                + "OR (s.historyNextAttempt IS NULL AND s.historyPauseStep < ?3)) GROUP BY s.idSecuritycurrency",
             Object[].class)
         .setParameter(1, globalparametersService.getMaxHistoryRetry()).setParameter(2, today)
         .setParameter(3, (short) pauses.days().size()).getResultList().stream()
-        .map(row -> new PausedInstrument<>(entityType.cast(row[0]), (LocalDate) row[1]))
+        .map(row -> new InstrumentWithLastDate<>(entityType.cast(row[0]), (LocalDate) row[1]))
         .filter(paused -> isActiveOnExchange(paused.securityCurrency(), today, idsStockexchange)).toList();
   }
 
   /** Currency pairs neither expire nor belong to an exchange and are always accepted. */
   private boolean isActiveOnExchange(S securitycurrency, LocalDate today, List<Integer> idsStockexchange) {
     if (securitycurrency instanceof Security security) {
-      return !security.getActiveToDate().isBefore(today) && (idsStockexchange == null || idsStockexchange.isEmpty()
-          || idsStockexchange.contains(security.getStockexchange().getIdStockexchange()));
+      return !security.getActiveToDate().isBefore(today) && isOnExchange(securitycurrency, idsStockexchange);
     }
     return true;
   }
 
-  /** An instrument that is due after a pause, with the date of its last price or null when it has none. */
-  record PausedInstrument<S extends Securitycurrency<S>>(S securityCurrency,
-      LocalDate date) implements SecurityCurrencyMaxHistoryquoteData<S> {
+  /**
+   * Limits an update after the close of some exchanges to their instruments. There are many such updates a day, and an
+   * instrument that failed in each of them would use up its attempts within hours instead of days.
+   *
+   * @param idsStockexchange list of stock exchange IDs to filter by (null or empty = all instruments)
+   * @return true for an instrument of these exchanges, and always for a currency pair
+   */
+  static boolean isOnExchange(Securitycurrency<?> securitycurrency, List<Integer> idsStockexchange) {
+    return idsStockexchange == null || idsStockexchange.isEmpty() || !(securitycurrency instanceof Security security)
+        || idsStockexchange.contains(security.getStockexchange().getIdStockexchange());
+  }
+
+  /** An instrument to load, with the date of its last price or null when it has none. */
+  record InstrumentWithLastDate<S extends Securitycurrency<S>>(S securityCurrency, LocalDate date)
+      implements SecurityCurrencyMaxHistoryquoteData<S> {
     @Override
     public S getSecurityCurrency() {
       return securityCurrency;
@@ -356,29 +367,23 @@ public class HistoryquoteThruConnector<S extends Securitycurrency<S>> extends Ba
   }
 
   /**
-   * Try to fill prices with all security or currencies without any history quote until now. Security or currency pair
-   * must have a connector. Data is also persisted.
+   * Loads and stores the prices of all instruments that have a connector and attempts left but no price yet.
    *
-   * @param type
-   * @return
+   * @param idsStockexchange list of stock exchange IDs to filter by (null or empty = all instruments)
+   * @return the instruments whose connector answered
    */
   @Override
-  protected List<S> fillEmptyHistoryquote() {
-    final TypedQuery<S> query = entityManager
-        .createQuery("SELECT s FROM " + entityType.getSimpleName() + " s WHERE s.idConnectorHistory IS NOT NULL "
-            + "AND s.retryHistoryLoad < ?1 AND NOT EXISTS (SELECT h FROM s.historyquoteList h)", entityType)
-        .setParameter(1, globalparametersService.getMaxHistoryRetry());
-    return catchUpEmptyHistoryquote(query.getResultList());
+  protected List<S> fillEmptyHistoryquote(List<Integer> idsStockexchange) {
+    return catchUpEmptyHistoryquote(findEmptyHistoryquote(idsStockexchange));
   }
 
-  /**
-   * Delegation method for decorators to call fillEmptyHistoryquote. Used by HistoryquoteThruGTNet to properly integrate
-   * GTNet into the flow.
-   *
-   * @return list of securities/currencies that were filled from empty state
-   */
-  public List<S> delegateFillEmptyHistoryquote() {
-    return fillEmptyHistoryquote();
+  /** Finds the instruments for {@link #fillEmptyHistoryquote}. */
+  List<S> findEmptyHistoryquote(List<Integer> idsStockexchange) {
+    return entityManager
+        .createQuery("SELECT s FROM " + entityType.getSimpleName() + " s WHERE s.idConnectorHistory IS NOT NULL "
+            + "AND s.retryHistoryLoad < ?1 AND NOT EXISTS (SELECT h FROM s.historyquoteList h)", entityType)
+        .setParameter(1, globalparametersService.getMaxHistoryRetry()).getResultList().stream()
+        .filter(s -> isOnExchange(s, idsStockexchange)).toList();
   }
 
   /**

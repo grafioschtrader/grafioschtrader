@@ -1,5 +1,6 @@
 package grafioschtrader.service;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -38,6 +39,7 @@ import grafioschtrader.gtnet.handler.impl.historyquote.BaseHistoryquoteQueryStra
 import grafioschtrader.gtnet.m2m.model.HistoryquoteRecordDTO;
 import grafioschtrader.gtnet.m2m.model.InstrumentHistoryquoteDTO;
 import grafioschtrader.gtnet.model.msg.HistoryquoteExchangeMsg;
+import grafioschtrader.priceupdate.historyquote.LatestEodDate;
 import grafioschtrader.priceupdate.historyquote.SecurityCurrencyMaxHistoryquoteData;
 import grafioschtrader.repository.CurrencypairJpaRepository;
 import grafioschtrader.repository.GTNetSupplierDetailHistJpaRepository;
@@ -142,16 +144,20 @@ public class GTNetHistoryquoteService extends BaseGTNetExchangeService {
 
     // Build the exchange set with GTNet-enabled instruments
     HistoryquoteExchangeSet<S> exchangeSet = new HistoryquoteExchangeSet<>();
-    // GTNet-enabled instruments without an exchange key (security without ISIN) cannot be exchanged. They must still
-    // reach the connector, or they would be dropped from both paths.
+    // GTNet-enabled instruments without an exchange key (security without ISIN) cannot be exchanged, and for one that
+    // already has the newest day no peer has anything to offer. Both must still reach the connector, or they would be
+    // dropped from both paths.
     List<SecurityCurrencyMaxHistoryquoteData<S>> notExchangeable = new ArrayList<>();
 
+    Instant now = Instant.now();
     for (SecurityCurrencyMaxHistoryquoteData<S> data : historySecurityCurrencyList) {
       S instrument = data.getSecurityCurrency();
       if (gtNetEnabledIds.contains(instrument.getIdSecuritycurrency())) {
         // Calculate fromDate: day after most recent historyquote
         LocalDate fromDate = calculateFromDate(data.getDate());
-        if (!exchangeSet.addInstrument(data, fromDate, untilDate)) {
+        LocalDate expected = LatestEodDate.expectedFor(instrument, now);
+        LocalDate toDate = expected.isAfter(untilDate) ? expected : untilDate;
+        if (LatestEodDate.isReached(data, now) || !exchangeSet.addInstrument(data, fromDate, toDate, expected)) {
           notExchangeable.add(data);
         }
       }
@@ -344,14 +350,15 @@ public class GTNetHistoryquoteService extends BaseGTNetExchangeService {
 
   /**
    * Builds push payload from connector-fetched data matching wanted instruments. Only instruments whose history may
-   * leave this instance are included. The payload is bounded like an answer: an instrument that no longer fits is left
-   * out as a whole and wanted again by the supplier.
+   * leave this instance are included, and only up to the newest day whose closing price is final. The payload is
+   * bounded like an answer: an instrument that no longer fits is left out as a whole and wanted again by the supplier.
    */
   private <S extends Securitycurrency<S>> HistoryquoteExchangeMsg buildPushPayloadFromConnectorData(
       List<S> filledByConnector, List<InstrumentHistoryquoteDTO> wantedInstruments) {
 
     HistoryquoteExchangeMsg pushPayload = new HistoryquoteExchangeMsg();
     List<S> sendable = filledByConnector.stream().filter(this::isHistorySendable).toList();
+    Instant now = Instant.now();
 
     for (InstrumentHistoryquoteDTO wanted : wantedInstruments) {
       LocalDate fromDate = wanted.getWantsDataFromDate();
@@ -362,10 +369,10 @@ public class GTNetHistoryquoteService extends BaseGTNetExchangeService {
       for (S instrument : sendable) {
         if (instrument instanceof Security security && matchesSecurity(wanted, security)) {
           addWithinLimit(pushPayload, pushPayload.securities, queryLocalSecurityHistoryquote(security.getIsin(),
-              security.getCurrency(), fromDate, getYesterday()));
+              security.getCurrency(), fromDate, LatestEodDate.expectedFor(security, now)));
         } else if (instrument instanceof Currencypair pair && matchesCurrencypair(wanted, pair)) {
           addWithinLimit(pushPayload, pushPayload.currencypairs, queryLocalCurrencypairHistoryquote(
-              pair.getFromCurrency(), pair.getToCurrency(), fromDate, getYesterday()));
+              pair.getFromCurrency(), pair.getToCurrency(), fromDate, LatestEodDate.expectedFor(pair, now)));
         }
       }
     }
@@ -579,13 +586,6 @@ public class GTNetHistoryquoteService extends BaseGTNetExchangeService {
           hq.getVolume()));
     }
     return records;
-  }
-
-  /**
-   * Returns yesterday's date (used as default toDate for push requests).
-   */
-  private LocalDate getYesterday() {
-    return LocalDate.now().minusDays(1);
   }
 
   /**

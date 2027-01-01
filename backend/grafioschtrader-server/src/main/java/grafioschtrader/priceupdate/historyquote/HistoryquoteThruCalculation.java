@@ -62,7 +62,7 @@ public class HistoryquoteThruCalculation<S extends Securitycurrency<Security>> e
   }
 
   @Override
-  protected List<Security> fillEmptyHistoryquote() {
+  protected List<Security> fillEmptyHistoryquote(List<Integer> idsStockexchange) {
     return catchUpEmptyHistoryquote(securityJpaRepository
         .findDerivedEmptyHistoryquoteByMaxRetryHistoryLoad(globalparametersService.getMaxHistoryRetry()));
   }

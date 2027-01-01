@@ -1,8 +1,11 @@
 package grafioschtrader.priceupdate.historyquote;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -36,7 +39,7 @@ import grafioschtrader.service.HistoryquoteExchangeResult;
  * <ol>
  * <li>Query PUSH_OPEN GTNet servers (prioritized, randomized)</li>
  * <li>Query OPEN GTNet servers for remaining unfilled instruments</li>
- * <li>Connector fallback for remaining instruments</li>
+ * <li>Connector fallback for remaining instruments, and for the newest days no peer had yet</li>
  * <li>Push connector-fetched data back to suppliers that expressed "want to receive"</li>
  * </ol>
  *
@@ -68,14 +71,14 @@ public class HistoryquoteThruGTNet<S extends Securitycurrency<S>> implements IHi
     // with no historyquotes that still have retries left. The latter ensures the user can verify their connector
     // configuration before GTNet is involved.
     List<S> catchUp = new ArrayList<>(connectorThru.retryAfterPause(idsStockexchange));
-    catchUp.addAll(connectorThru.delegateFillEmptyHistoryquote());
+    catchUp.addAll(connectorThru.fillEmptyHistoryquote(idsStockexchange));
 
     // 2. GTNet-only fallback: instruments whose connector retry counter has reached gt.history.retry
     // but is still below gt.history.retry + gt.gtnet.quote.retry, and whose owner has opted in via
     // gtNetHistoricalRecv. Includes both empty-history and partial-history instruments — without this
     // step, those entries are dropped from the partial-fill named query and stuck forever.
     if (globalparametersJpaRepository.isGNetOperational()) {
-      catchUp.addAll(gtNetFallbackForExhaustedConnectors());
+      catchUp.addAll(gtNetFallbackForExhaustedConnectors(idsStockexchange));
     }
 
     // Determine if this is an exchange-specific update (allows 1-day updates after exchange close)
@@ -93,13 +96,20 @@ public class HistoryquoteThruGTNet<S extends Securitycurrency<S>> implements IHi
    * GTNet-only fallback for instruments whose connector retries are exhausted (retryHistoryLoad >= gt.history.retry)
    * but who still have GTNet retries left (< gt.history.retry + gt.gtnet.quote.retry). Each instrument either gets
    * fresh data from GTNet (counter capped down to gt.history.retry, preserving the connector-failure signal) or has its
-   * counter incremented by 1 toward the absolute exhaustion cap.
+   * counter incremented by 1 toward the absolute exhaustion cap. An instrument that already has the newest day, for
+   * example through the push of a peer, is left alone.
+   *
+   * @param idsStockexchange list of stock exchange IDs to filter by (null or empty = all instruments)
    */
-  private List<S> gtNetFallbackForExhaustedConnectors() {
+  private List<S> gtNetFallbackForExhaustedConnectors(List<Integer> idsStockexchange) {
+    Instant now = Instant.now();
     short connectorCap = globalparametersService.getMaxHistoryRetry();
     short absoluteCap = (short) (connectorCap + globalparametersService.getGTNetQuoteRetry());
     List<SecurityCurrencyMaxHistoryquoteData<S>> exhausted = securitycurrencyService
-        .findGTNetFallbackBandInstruments(connectorCap, absoluteCap);
+        .findGTNetFallbackBandInstruments(connectorCap, absoluteCap).stream()
+        .filter(data -> HistoryquoteThruConnector.isOnExchange(data.getSecurityCurrency(), idsStockexchange)
+            && !LatestEodDate.isReached(data, now))
+        .toList();
     if (exhausted.isEmpty()) {
       return new ArrayList<>();
     }
@@ -110,7 +120,7 @@ public class HistoryquoteThruGTNet<S extends Securitycurrency<S>> implements IHi
     HistoryquoteExchangeResult<S> gtNetResult = gtNetHistoryquoteService.requestHistoryquotesFromBaseThru(exhausted,
         currentDate);
 
-    List<S> saved = saveGTNetFilledData(gtNetResult, currentDate);
+    List<S> saved = saveGTNetFilledData(gtNetResult, currentDate).saved();
 
     // Bump the retry counter for the instruments GTNet did NOT serve (capped at absoluteCap).
     incrementRetryForUnfilledFallback(gtNetResult.getRemainingForConnector(), absoluteCap);
@@ -200,11 +210,13 @@ public class HistoryquoteThruGTNet<S extends Securitycurrency<S>> implements IHi
         .requestHistoryquotesFromBaseThru(historySecurityCurrencyList, currentDate);
 
     // 2. Save GTNet-filled data through proper flow
-    List<S> gtNetCatchUp = saveGTNetFilledData(gtNetResult, currentDate);
+    SavedPeerQuotes<S> peerQuotes = saveGTNetFilledData(gtNetResult, currentDate);
 
-    // 3. Connector fallback for remaining instruments with correct flag
-    List<S> connectorCatchUp = connectorThru.fillHistoryquoteForSecuritiesCurrencies(
-        gtNetResult.getRemainingForConnector(), currentDate, isExchangeSpecificUpdate);
+    // 3. Connector fallback with correct flag: what no peer had at all, and the days missing after the peer data
+    List<SecurityCurrencyMaxHistoryquoteData<S>> forConnector = new ArrayList<>(gtNetResult.getRemainingForConnector());
+    forConnector.addAll(peerQuotes.incomplete());
+    List<S> connectorCatchUp = connectorThru.fillHistoryquoteForSecuritiesCurrencies(forConnector, currentDate,
+        isExchangeSpecificUpdate);
 
     // 4. Push connector-fetched data back to interested suppliers
     if (gtNetResult.hasWantToReceive() && !connectorCatchUp.isEmpty()) {
@@ -212,13 +224,25 @@ public class HistoryquoteThruGTNet<S extends Securitycurrency<S>> implements IHi
     }
 
     // Combine results: GTNet-filled + connector-filled
-    List<S> allCatchUp = new ArrayList<>(gtNetCatchUp);
-    allCatchUp.addAll(connectorCatchUp);
+    Map<Integer, S> allCatchUp = new LinkedHashMap<>();
+    peerQuotes.saved().forEach(s -> allCatchUp.put(s.getIdSecuritycurrency(), s));
+    connectorCatchUp.forEach(s -> allCatchUp.put(s.getIdSecuritycurrency(), s));
 
-    log.info("GTNet-integrated historyquote load complete: {} GTNet filled, {} connector filled", gtNetCatchUp.size(),
-        connectorCatchUp.size());
+    log.info(
+        "GTNet-integrated historyquote load complete: {} GTNet filled, {} of them not up to the newest day, {} connector filled",
+        peerQuotes.saved().size(), peerQuotes.incomplete().size(), connectorCatchUp.size());
 
-    return allCatchUp;
+    return new ArrayList<>(allCatchUp.values());
+  }
+
+  /**
+   * Outcome of storing the prices of peers.
+   *
+   * @param saved      the instruments that received prices
+   * @param incomplete the instruments that still lack the newest day, each with the date of its last stored price
+   */
+  private record SavedPeerQuotes<S extends Securitycurrency<S>>(List<S> saved,
+      List<SecurityCurrencyMaxHistoryquoteData<S>> incomplete) {
   }
 
   /**
@@ -228,38 +252,51 @@ public class HistoryquoteThruGTNet<S extends Securitycurrency<S>> implements IHi
    *
    * @param gtNetResult the result from GTNet exchange containing filled instruments and their data
    * @param currentDate the target end date for historyquote loading
-   * @return list of successfully saved instruments
+   * @return the saved instruments and those the connector still has to complete
    */
-  private List<S> saveGTNetFilledData(HistoryquoteExchangeResult<S> gtNetResult, LocalDate currentDate) {
-    List<S> savedInstruments = new ArrayList<>();
+  private SavedPeerQuotes<S> saveGTNetFilledData(HistoryquoteExchangeResult<S> gtNetResult, LocalDate currentDate) {
+    SavedPeerQuotes<S> result = new SavedPeerQuotes<S>(new ArrayList<>(), new ArrayList<>());
     short connectorCap = globalparametersService.getMaxHistoryRetry();
+    Instant now = Instant.now();
 
     for (SecurityCurrencyMaxHistoryquoteData<S> filled : gtNetResult.getFilledByGTNet()) {
-      S securitycurrency = filled.getSecurityCurrency();
-      InstrumentHistoryquoteDTO dto = gtNetResult.getReceivedDataFor(securitycurrency);
-
-      if (dto != null && dto.getRecords() != null && !dto.getRecords().isEmpty()) {
-        try {
-          // Convert DTO records to Historyquote entities
-          List<Historyquote> historyquotes = securitycurrencyService.acceptPeerHistoryquotes(securitycurrency,
-              convertToHistoryquotes(dto.getRecords(), securitycurrency.getIdSecuritycurrency()));
-
-          // Calculate dates
-          LocalDate fromDate = filled.getDate() != null ? filled.getDate().plusDays(1) : null;
-          LocalDate toDate = currentDate;
-
-          // Save while preserving the connector-failure signal (counter capped at gt.history.retry, never reset to 0).
-          S saved = connectorThru.savePrefetchedHistoryQuotesAsFallback(securitycurrencyService, securitycurrency,
-              historyquotes, fromDate, toDate, connectorCap);
-          savedInstruments.add(saved);
-        } catch (Exception e) {
-          log.warn("Failed to save GTNet historyquotes for {}: {}", securitycurrency.getIdSecuritycurrency(),
-              e.getMessage());
+      SecurityCurrencyMaxHistoryquoteData<S> afterSave = filled;
+      try {
+        afterSave = saveReceivedQuotes(filled, gtNetResult.getReceivedDataFor(filled.getSecurityCurrency()),
+            currentDate, connectorCap);
+        if (afterSave != filled) {
+          result.saved().add(afterSave.getSecurityCurrency());
         }
+      } catch (Exception e) {
+        log.warn("Failed to save GTNet historyquotes for {}: {}", filled.getSecurityCurrency().getIdSecuritycurrency(),
+            e.getMessage());
+      }
+      if (!LatestEodDate.isReached(afterSave, now)) {
+        result.incomplete().add(afterSave);
       }
     }
+    return result;
+  }
 
-    return savedInstruments;
+  /**
+   * Stores the received prices of one instrument as far as they are accepted for it.
+   *
+   * @return the saved instrument with the date of its last price, or {@code filled} itself when nothing was stored
+   */
+  private SecurityCurrencyMaxHistoryquoteData<S> saveReceivedQuotes(SecurityCurrencyMaxHistoryquoteData<S> filled,
+      InstrumentHistoryquoteDTO received, LocalDate currentDate, short connectorCap) {
+    S securitycurrency = filled.getSecurityCurrency();
+    List<Historyquote> historyquotes = securitycurrencyService.acceptPeerHistoryquotes(securitycurrency,
+        convertToHistoryquotes(received.getRecords(), securitycurrency.getIdSecuritycurrency()));
+    if (historyquotes.isEmpty()) {
+      return filled;
+    }
+    LocalDate fromDate = filled.getDate() != null ? filled.getDate().plusDays(1) : null;
+    LocalDate newest = historyquotes.stream().map(Historyquote::getDate).max(LocalDate::compareTo).orElseThrow();
+    // Save while preserving the connector-failure signal (counter capped at gt.history.retry, never reset to 0).
+    S saved = connectorThru.savePrefetchedHistoryQuotesAsFallback(securitycurrencyService, securitycurrency,
+        historyquotes, fromDate, currentDate, connectorCap);
+    return new HistoryquoteThruConnector.InstrumentWithLastDate<>(saved, newest);
   }
 
   /**

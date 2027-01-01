@@ -26,7 +26,7 @@ import jakarta.persistence.Table;
  */
 @Schema(description = """
     Logs historical price update operations per stock exchange. Tracks when each exchange was queried for
-    price data, how many securities were updated, and the status of each update attempt. Used for monitoring
+    price data, how many securities received new prices, and the status of each update attempt. Used for monitoring
     and debugging the exchange-specific historical price update mechanism.""")
 @Entity
 @Table(name = HistoryquoteUpdateLog.TABNAME)
@@ -59,11 +59,11 @@ public class HistoryquoteUpdateLog extends BaseID<Integer> implements Serializab
   @Column(name = "minutes_since_close")
   private Integer minutesSinceClose;
 
-  @Schema(description = "Total number of securities eligible for update from this exchange")
+  @Schema(description = "Number of securities of this exchange whose data source answered without an error")
   @Column(name = "securities_count")
   private Integer securitiesCount;
 
-  @Schema(description = "Number of securities that were successfully updated")
+  @Schema(description = "Number of securities of this exchange that received at least one new price")
   @Column(name = "securities_updated")
   private Integer securitiesUpdated;
 

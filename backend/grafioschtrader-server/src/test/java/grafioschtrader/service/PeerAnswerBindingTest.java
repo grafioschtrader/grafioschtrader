@@ -34,15 +34,14 @@ class PeerAnswerBindingTest {
     var exchangeSet = new HistoryquoteExchangeSet<Security>();
     Security asked = security("CH0000000001");
     Security notAsked = security("CH0000000002");
-    exchangeSet.addInstrument(missingFrom(asked), MONDAY, MONDAY.plusDays(2));
-    exchangeSet.addInstrument(missingFrom(notAsked), MONDAY, MONDAY.plusDays(2));
+    exchangeSet.addInstrument(missingFrom(asked), MONDAY, MONDAY.plusDays(2), MONDAY.plusDays(1));
+    exchangeSet.addInstrument(missingFrom(notAsked), MONDAY, MONDAY.plusDays(2), MONDAY.plusDays(1));
     var request = HistoryquoteExchangeMsg.forRequest(
-        List.of(InstrumentHistoryquoteDTO.forSecurityRequest("CH0000000001", "CHF", MONDAY, MONDAY.plusDays(2))),
-        null);
+        List.of(InstrumentHistoryquoteDTO.forSecurityRequest("CH0000000001", "CHF", MONDAY, MONDAY.plusDays(2))), null);
     var wanted = InstrumentHistoryquoteDTO.forSecurityWantToReceive("CH0000000002", "CHF", MONDAY);
-    var response = HistoryquoteExchangeMsg.forRequest(List.of(answer("CH0000000002", close(MONDAY, 7)),
-        answer("CH0000000001", close(MONDAY.minusDays(1), 99), close(MONDAY, 100), close(MONDAY, 55),
-            close(MONDAY.plusDays(1), 101), close(MONDAY.plusDays(3), 103)),
+    var response = HistoryquoteExchangeMsg.forRequest(List.of(
+        answer("CH0000000002", close(MONDAY, 7)), answer("CH0000000001", close(MONDAY.minusDays(1), 99),
+            close(MONDAY, 100), close(MONDAY, 55), close(MONDAY.plusDays(1), 101), close(MONDAY.plusDays(3), 103)),
         wanted), null);
 
     assertThat(exchangeSet.processResponse(request, response, peer())).isEqualTo(1);
@@ -58,13 +57,36 @@ class PeerAnswerBindingTest {
   @DisplayName("An answer without any requested date leaves the instrument to the next supplier")
   void answerOutsideThePeriodDoesNotFill() {
     var exchangeSet = new HistoryquoteExchangeSet<Security>();
-    exchangeSet.addInstrument(missingFrom(security("CH0000000001")), MONDAY, MONDAY.plusDays(2));
+    exchangeSet.addInstrument(missingFrom(security("CH0000000001")), MONDAY, MONDAY.plusDays(2), MONDAY.plusDays(1));
     var request = HistoryquoteExchangeMsg.forRequest(exchangeSet.getUnfilledSecurityDTOs(), null);
     var response = HistoryquoteExchangeMsg.forRequest(List.of(answer("CH0000000001", close(MONDAY.plusDays(3), 103))),
         null);
 
     assertThat(exchangeSet.processResponse(request, response, peer())).isZero();
     assertThat(exchangeSet.getUnfilledCount()).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("A supplier without the newest day leaves only the missing days to the next one")
+  void olderAnswerIsCompletedByTheNextSupplier() {
+    var exchangeSet = new HistoryquoteExchangeSet<Security>();
+    Security security = security("CH0000000001");
+    exchangeSet.addInstrument(missingFrom(security), MONDAY, MONDAY.plusDays(2), MONDAY.plusDays(1));
+    var first = HistoryquoteExchangeMsg.forRequest(exchangeSet.getUnfilledSecurityDTOs(), null);
+    exchangeSet.processResponse(first,
+        HistoryquoteExchangeMsg.forRequest(List.of(answer("CH0000000001", close(MONDAY, 100))), null), peer());
+
+    assertThat(exchangeSet.allFilled()).isFalse();
+    assertThat(exchangeSet.getUnfilledInstruments()).isEmpty();
+    var second = HistoryquoteExchangeMsg.forRequest(exchangeSet.getUnfilledSecurityDTOs(), null);
+    assertThat(second.securities.getFirst().getFromDate()).isEqualTo(MONDAY.plusDays(1));
+
+    exchangeSet.processResponse(second,
+        HistoryquoteExchangeMsg.forRequest(List.of(answer("CH0000000001", close(MONDAY.plusDays(1), 101))), null),
+        peer());
+    assertThat(exchangeSet.allFilled()).isTrue();
+    assertThat(exchangeSet.getReceivedData(security).getRecords()).extracting(HistoryquoteRecordDTO::getClose)
+        .containsExactly(100d, 101d);
   }
 
   @Test
@@ -150,9 +172,8 @@ class PeerAnswerBindingTest {
     Security receiveOnly = priced("CH0000000002", false, null);
     Security ofATenant = priced("CH0000000003", true, 7);
 
-    assertThat(new PushOpenServerContext()
-        .getPricesToPushForServer(peer(), List.of(sent, receiveOnly, ofATenant), List.of()).securities)
-        .extracting(InstrumentPriceDTO::getIsin).containsExactly("CH0000000001");
+    assertThat(new PushOpenServerContext().getPricesToPushForServer(peer(), List.of(sent, receiveOnly, ofATenant),
+        List.of()).securities).extracting(InstrumentPriceDTO::getIsin).containsExactly("CH0000000001");
 
     assertThat(exchangeSet(sent).getUnfilledSecurityDTOs().getFirst().getLast()).isEqualTo(100d);
     InstrumentPriceDTO keyOnly = exchangeSet(receiveOnly).getUnfilledSecurityDTOs().getFirst();

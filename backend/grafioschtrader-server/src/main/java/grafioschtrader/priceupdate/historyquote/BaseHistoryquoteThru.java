@@ -39,7 +39,12 @@ public abstract class BaseHistoryquoteThru<S extends Securitycurrency<S>> extend
 
   private final Logger log = LoggerFactory.getLogger(this.getClass());
 
-  protected abstract List<S> fillEmptyHistoryquote();
+  /**
+   * Loads the instruments that have no price yet.
+   *
+   * @param idsStockexchange list of stock exchange IDs to filter by, or null/empty for all instruments
+   */
+  protected abstract List<S> fillEmptyHistoryquote(List<Integer> idsStockexchange);
 
   public BaseHistoryquoteThru(GlobalparametersService globalparametersService,
       IHistoryqouteEntityBaseAccess<S> historyqouteEntityBaseAccess) {
@@ -49,7 +54,7 @@ public abstract class BaseHistoryquoteThru<S extends Securitycurrency<S>> extend
 
   @Override
   public List<S> catchAllUpSecuritycurrencyHistoryquote(List<Integer> idsStockexchange) {
-    final List<S> catchUp = fillEmptyHistoryquote();
+    final List<S> catchUp = fillEmptyHistoryquote(idsStockexchange);
     catchUp.addAll(particialFillHistoryquote(idsStockexchange));
     return catchUp;
   }
