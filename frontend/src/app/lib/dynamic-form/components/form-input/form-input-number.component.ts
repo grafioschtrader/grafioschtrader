@@ -3,6 +3,7 @@ import { BaseInputComponent } from '../base.input.component';
 import { ReactiveFormsModule } from '@angular/forms';
 
 import { InputNumberModule } from '@openng/optimus-ui/inputnumber';
+import { InputNumberRefreshDirective } from './input-number-refresh.directive';
 import { TooltipModule } from '@openng/optimus-ui/tooltip';
 import { TranslateModule } from '@ngx-translate/core';
 import { FilterOutPipe } from '../../pipe/FilterOutPipe';
@@ -67,7 +68,14 @@ import { FilterOutPipe } from '../../pipe/FilterOutPipe';
         currencyDisplay="code" />
     </ng-container>
   `,
-  imports: [ReactiveFormsModule, InputNumberModule, TooltipModule, TranslateModule, FilterOutPipe]
+  imports: [
+    ReactiveFormsModule,
+    InputNumberModule,
+    InputNumberRefreshDirective,
+    TooltipModule,
+    TranslateModule,
+    FilterOutPipe
+  ]
 })
 export class FormInputNumberComponent extends BaseInputComponent {
   /**

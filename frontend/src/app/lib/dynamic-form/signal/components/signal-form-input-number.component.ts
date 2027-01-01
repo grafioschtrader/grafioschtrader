@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { SignalValueBridgeDirective } from './signal-value-bridge.directive';
 import { TranslateModule } from '@ngx-translate/core';
 import { InputNumberModule } from '@openng/optimus-ui/inputnumber';
+import { InputNumberRefreshDirective } from '../../components/form-input/input-number-refresh.directive';
 import { TooltipModule } from '@openng/optimus-ui/tooltip';
 import { FilterOutPipe } from '../../pipe/FilterOutPipe';
 import { SignalBaseInputComponent } from './signal-base-input.component';
@@ -47,6 +48,7 @@ import { SignalBaseInputComponent } from './signal-base-input.component';
     FormsModule,
     SignalValueBridgeDirective,
     InputNumberModule,
+    InputNumberRefreshDirective,
     TooltipModule,
     TranslateModule,
     FilterOutPipe

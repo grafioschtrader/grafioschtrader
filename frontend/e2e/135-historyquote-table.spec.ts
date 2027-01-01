@@ -447,4 +447,29 @@ test.describe.serial('historical prices of Nestlé — show, delete, recreate', 
       await restoreMissingQuote(page, before);
     }
   });
+
+  test('keeps a decimal point typed before the view is refreshed', async ({ page }) => {
+    await loginAsFixtureUser(page, LOGIN_NICKNAME);
+    await openEodTable(page);
+    const menu = await openTableContextMenu(page);
+    await menu.getByText(RX.createItem).first().click();
+    const dialog = page.locator('.p-dialog').filter({ hasText: RX.editDialogHeader }).first();
+    await expect(dialog.locator('#date input').first()).toBeFocused();
+    const input = dialog.locator('#close input').first();
+    await input.click();
+    // '6' and '.' arrive in one task, as they do when the browser is busy; nothing is saved.
+    for (const keys of ['8', '6.', '6', '4']) {
+      await input.evaluate((element, characters) => {
+        for (const key of characters) {
+          const charCode = key.charCodeAt(0);
+          const init = { key, charCode, keyCode: charCode, bubbles: true, cancelable: true };
+          element.dispatchEvent(new KeyboardEvent('keydown', init));
+          element.dispatchEvent(new KeyboardEvent('keypress', init));
+        }
+        // Two frames let Angular refresh the view before the next keys
+        return new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      }, keys);
+    }
+    await expect(input).toHaveValue('86.64');
+  });
 });

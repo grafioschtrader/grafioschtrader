@@ -10,7 +10,7 @@ which would otherwise delete live traces of the other stack and cause `ENOENT` e
 editor's grouped validation and fixed-size transfer, the asset-class editor's suggestions and three audit modes,
 GTNet fieldsets and numeric/text constraints, file selection and upload retry, invalid calendar input and instrument
 lookup in the bankrupt-security editor, connector inclusion/exclusion trees, and the securities-account tri-state
-checkbox with mouse and keyboard. Authentication, translations, option lists and form definitions use the real test
+checkbox with mouse and keyboard, once the dialog has focused its first field. Authentication, translations, option lists and form definitions use the real test
 backend; fabricated assets/proposals and every write in this spec are intercepted. No database rows are created.
 Hidden audit inputs must be absent from the DOM, and every scenario rejects the NG01916 hidden-binding warning.
 The account scenario opens a new account under an existing portfolio of `admin` and closes it without saving.
@@ -1439,6 +1439,9 @@ The exact OHLCV values are taken from the table's own REST response, not from th
 and typed back key by key — both the Optimus UI date picker and `p-inputNumber` ignore values injected
 with `fill()`.
 
+The last test sends a digit and the decimal point within one browser task, which is what a busy browser does to fast
+typing, and checks that the point survives (`InputNumberRefreshDirective`). It saves nothing.
+
 Delete-then-recreate makes the spec repeatable. The recreated
 row comes back with create type `ADD_MODIFIED_USER` instead of `CONNECTOR_CREATED`, so its icon in
 the `T` column changes — harmless for the flow. Because the OHLCV values are written back unchanged,
@@ -1686,8 +1689,9 @@ restores the permission and the flags at the end.
 
 `374-generic-connector-gtnet-offer.spec.ts` offers the definition of the generic connector `fuw` over GTNet, withdraws
 it, and checks that a change by a user who is not an administrator ends the offer. It needs the connector of `200` with
-an endpoint that has delivered data, and `g.use.gnet=true`, but no peer. It sets its starting state itself and restores
-it at the end.
+an endpoint that has delivered data, and `g.use.gnet=true`, but no peer. Background price updates decide which
+endpoints have delivered data, so the spec fixes the list of unused endpoints in the preview. It sets its starting
+state itself and restores it at the end.
 
 ## GTNet security-import spec (375-*)
 

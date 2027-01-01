@@ -9,10 +9,14 @@ import { loginAsFixtureUser } from './helpers';
  *
  * Needs the 'fuw' connector of `200-create-generic-connector`, one of whose endpoints has delivered data. The spec
  * sets its starting state itself and leaves the connector as it was.
+ *
+ * Whether an endpoint has delivered data depends on the price updates running in the background. The hint to unused
+ * endpoints is therefore checked with a fixed list in the answer; the rest of the preview is the one of the backend.
  */
 
 const SHORT_ID = 'fuw';
 const CONNECTOR_PATH = '/api/genericconnector';
+const UNUSED_ENDPOINT = 'FS_HISTORY/SECURITY';
 const OFFER = /^(Offer definition over GTNet|Definition über GTNet anbieten)/;
 const WITHDRAW = /^(Withdraw definition from GTNet|Angebot der Definition über GTNet zurückziehen)/;
 
@@ -48,6 +52,11 @@ test.describe.serial('Offering a generic connector over GTNet', () => {
   test('an administrator sees what is sent, offers it and withdraws it', async ({ page }) => {
     await loginAsFixtureUser(page, 'admin');
     await withdraw(page);
+    await page.route(`**${CONNECTOR_PATH}/*/gtnetoffer`, async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), endpointsNotUsed: [UNUSED_ENDPOINT] } });
+    });
     await selectConnector(page);
     const detail = page.locator('generic-connector-def-detail');
     await expect(detail).toContainText(/\b(own|eigene)\b/);
@@ -58,7 +67,7 @@ test.describe.serial('Offering a generic connector over GTNet', () => {
     await expect(content).toContainText(`"shortId": "${SHORT_ID}"`);
     await expect(content).toContainText('"urlTemplate"');
     await expect(content).not.toContainText('readableName');
-    await expect(dialog).toContainText(/FS_HISTORY\/SECURITY/);
+    await expect(dialog).toContainText(UNUSED_ENDPOINT);
     const confirmation = dialog.locator('input#valuesConfirmed');
     if (await confirmation.count()) {
       await expect(dialog.getByRole('button', { name: /^(Offer|Anbieten)$/ })).toBeDisabled();

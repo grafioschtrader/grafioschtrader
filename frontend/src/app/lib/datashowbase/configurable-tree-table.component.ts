@@ -23,6 +23,7 @@ import { ContextMenuModule } from '@openng/optimus-ui/contextmenu';
 import { CheckboxModule } from '@openng/optimus-ui/checkbox';
 import { TooltipModule } from '@openng/optimus-ui/tooltip';
 import { InputNumberModule } from '@openng/optimus-ui/inputnumber';
+import { InputNumberRefreshDirective } from '../dynamic-form/components/form-input/input-number-refresh.directive';
 import { InputTextModule } from '@openng/optimus-ui/inputtext';
 import { MenuItem, TreeNode } from '@openng/optimus-ui/api';
 import { ColumnConfig, EditInputType } from './column.config';
@@ -105,6 +106,7 @@ export interface TreeTableCellEditEvent {
     CheckboxModule,
     TooltipModule,
     InputNumberModule,
+    InputNumberRefreshDirective,
     InputTextModule,
     NgTemplateOutlet
   ],

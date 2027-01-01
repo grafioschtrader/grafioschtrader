@@ -1297,6 +1297,8 @@ fixed-size data type and the data type of a saved definition. A locked field kee
   `SignalValueBridgeDirective`: Optimus' `BaseInput` declares `pattern` as a string, which conflicts with the
   `RegExp[]` of `[formField]` under strict templates, and `pTextarea` subscribes to `valueChanges` of an `NgControl`
   that `[formField]` does not provide.
+- Every component rendering a `<p-inputNumber>`, tables included, also imports `InputNumberRefreshDirective`
+  (`lib/dynamic-form/components/form-input`). Without it a busy browser drops a typed decimal point.
 - Do not bind `disabled`, `readonly`, `required`, `min`, `max`, `maxLength` or `name` on an element carrying
   `[formField]`; the directive owns them and the compiler rejects the binding. They come from schema rules, which
   `applyFieldConfigRules` derives from the `FieldConfig`.

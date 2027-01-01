@@ -322,6 +322,8 @@ test('the securities-account tri-state cycles through false, true and unset', as
   await menuAction(page, folder, /Create\s+Securities\s*account|Erstellen\s+Depot/i);
   const dialog = page.locator('.p-dialog:visible');
   const tri = dialog.locator('#taxExemptInvestor .tri-state-checkbox');
+  // The dialog focuses its first field after the opening animation; an earlier key press would end up there.
+  await expect(dialog.locator('#name')).toBeFocused();
   await expect(tri).toHaveText('-');
   await tri.click();
   await expect(tri).toHaveAttribute('data-state', 'false');

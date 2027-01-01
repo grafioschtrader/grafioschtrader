@@ -28,6 +28,7 @@ import { TooltipModule } from '@openng/optimus-ui/tooltip';
 import { MenuItem, SortEvent } from '@openng/optimus-ui/api';
 import { InputTextModule } from '@openng/optimus-ui/inputtext';
 import { InputNumberModule } from '@openng/optimus-ui/inputnumber';
+import { InputNumberRefreshDirective } from '../dynamic-form/components/form-input/input-number-refresh.directive';
 import { DatePickerModule } from '@openng/optimus-ui/datepicker';
 import { SelectModule } from '@openng/optimus-ui/select';
 import { CheckboxModule } from '@openng/optimus-ui/checkbox';
@@ -118,6 +119,7 @@ export interface ValidationErrorEvent<T> {
     TooltipModule,
     InputTextModule,
     InputNumberModule,
+    InputNumberRefreshDirective,
     DatePickerModule,
     SelectModule,
     CheckboxModule,

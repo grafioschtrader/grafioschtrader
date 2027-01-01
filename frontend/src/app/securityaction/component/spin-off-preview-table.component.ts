@@ -2,6 +2,7 @@ import { Component, computed, input, output } from '@angular/core';
 import { TranslatePipe } from '@ngx-translate/core';
 import { TableModule } from '@openng/optimus-ui/table';
 import { InputNumberModule } from '@openng/optimus-ui/inputnumber';
+import { InputNumberRefreshDirective } from '../../lib/dynamic-form/components/form-input/input-number-refresh.directive';
 import { FormsModule } from '@angular/forms';
 import { TableConfigBase } from '../../lib/datashowbase/table.config.base';
 import { ShowRecordConfigBase } from '../../lib/datashowbase/show.record.config.base';
@@ -154,7 +155,7 @@ export interface SpinOffWithholdingChange {
       </ng-template>
     </p-table>
   `,
-  imports: [TableModule, TranslatePipe, InputNumberModule, FormsModule]
+  imports: [TableModule, TranslatePipe, InputNumberModule, InputNumberRefreshDirective, FormsModule]
 })
 export class SpinOffPreviewTableComponent extends TableConfigBase {
   readonly rows = input.required<SpinOffPreviewAccount[]>();
