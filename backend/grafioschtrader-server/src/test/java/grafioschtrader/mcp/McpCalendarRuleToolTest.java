@@ -16,8 +16,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.TestInstance.Lifecycle;
+import org.springframework.beans.factory.annotation.Autowired;
 
 import grafiosch.entities.Role;
+import grafiosch.limit.EntityLimitCache;
 import grafiosch.types.AccessTokenScope;
 import grafioschtrader.entities.TradingCalendarRuleSet;
 import tools.jackson.databind.JsonNode;
@@ -42,6 +44,9 @@ class McpCalendarRuleToolTest extends McpToolTestBase {
   private static final String SPRING_AND_SUMMER = SPRING + "  - {name: Summer, type: FIXED, month: 6, day: 9}\n";
   private static final List<String> SPRING_DAY = List.of("2027-03-17");
   private static final List<String> BOTH_DAYS = List.of("2027-03-17", "2027-06-09");
+
+  @Autowired
+  private EntityLimitCache entityLimitCache;
 
   private McpTestSwitch.State previousState;
   private String token;
@@ -190,6 +195,28 @@ class McpCalendarRuleToolTest extends McpToolTestBase {
   }
 
   @Test
+  @DisplayName("The limits are those of the dialog, and what changes nothing needs no budget")
+  void limits() {
+    Map<String, Object> first = draft("A", null, SPRING);
+    JsonNode check = check(first, null, SPRING_DAY);
+    create(first, SPRING_DAY, check);
+    Map<String, Object> second = draft("B", null, SPRING);
+    Map<String, Object> arguments = saveArguments(second, SPRING_DAY, check(second, null, SPRING_DAY));
+    try {
+      setLimit(0, 1);
+      assertThat(error(token, CREATE, arguments).get("message").asString()).contains("as many trading calendar rule");
+      setLimit(0, null);
+      setLimit(1, 1);
+      assertThat(error(token, CREATE, arguments).get("message").asString()).contains("daily limit");
+      assertThat(create(first, SPRING_DAY, check).get("outcome").asString()).isEqualTo("UNCHANGED_STORED");
+    } finally {
+      setLimit(0, null);
+      setLimit(1, null);
+    }
+    assertThat(ruleSets()).isEqualTo(1);
+  }
+
+  @Test
   @DisplayName("Weaker tokens and a read-only tenant can check but not save")
   void missingPermission() {
     Map<String, Object> draft = draft("A", null, SPRING);
@@ -320,6 +347,24 @@ class McpCalendarRuleToolTest extends McpToolTestBase {
     draft.put("idExtendsRuleSet", idExtends);
     draft.put("ruleYaml", ruleYaml);
     return draft;
+  }
+
+  /**
+   * @param limitType 0 for the number of rule sets, 1 for the changes of a day
+   * @param value     the limit of the user of this class, null to remove it
+   */
+  private void setLimit(int limitType, Integer value) {
+    jdbcTemplate.update("DELETE FROM entity_limit WHERE limit_type = ? AND entity_name = ? AND id_user = ?", limitType,
+        ENTITY, user.getIdUser());
+    if (value != null) {
+      // The scope of the owner belongs to the key of the limit for the number and is empty for the one of the day
+      jdbcTemplate.update("""
+          INSERT INTO entity_limit (limit_type, entity_name, owner_scope, id_user, limit_value, created_by,
+            last_modified_by, version)
+          VALUES (?, ?, (SELECT MAX(l.owner_scope) FROM entity_limit l WHERE l.limit_type = ? AND l.entity_name = ?),
+            ?, ?, 0, 0, 0)""", limitType, ENTITY, limitType, ENTITY, user.getIdUser(), value);
+    }
+    entityLimitCache.evictUser(user.getIdUser());
   }
 
   private void setOwner(int id, int idUser) {

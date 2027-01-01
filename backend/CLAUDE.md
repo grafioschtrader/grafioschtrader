@@ -796,7 +796,8 @@ Rules for every payload:
 
 The MCP server (`grafioschtrader.mcp`, GitHub issues #284 and #330) reads, and its only writes are standalone
 security alerts (price, position, price change) and their deletion — an alert sends messages and never books. It can
-also try the draft of a generic connector, which stores nothing, and save it as an inactive connector. Bookings and every other change of portfolio data
+also try the draft of a generic connector, which stores nothing, and save it as an inactive connector, and check and save import templates and
+trading calendar rules with the rights the user has in the dialogs. Bookings and every other change of portfolio data
 stay out of reach of an assistant.
 
 - **Every tool has a scope in `McpToolScopes`** (`READ` / `WRITE` / `WRITE_EXTERNAL`; a name missing from the map
@@ -822,10 +823,16 @@ stay out of reach of an assistant.
   only while `StoredConnectorDraft.requireChangeable` allows it: own, inactive, never delivered a price, and without a
   setting `ConnectorDraft` cannot express. A new field of a draft therefore also needs its entry in
   `StoredConnectorDraft.toDraft`, otherwise an update resets it. No tool activates or deletes a connector.
+- **The trading calendar rule tools only translate**; `grafioschtrader.calendar` knows no MCP.
+  `TradingCalendarRuleSetCheckService` compares a draft with the closing days the client says an exchange published, GT
+  opens no address. Its `checkHash` covers the draft, the published years, the version of the stored set, the changed
+  closing days and the affected exchanges. `TradingCalendarRuleSetSaveService` repeats the check after it has locked the
+  set with all sets it will extend, and refuses another hash, so nothing is saved the user did not agree to. A new field
+  of a rule needs its text in `tradingcalendar/guide-rules.md`; `CalendarRuleGuideTest` fails without it.
 - **Tools are registered explicitly.** `spring.ai.mcp.server.tool-callback-converter=false` also disables the
   `@McpTool` spec factory, and the annotation scanner is off, so a tool exists only if it is a method of
-  `GTMcpReadTools`, `GTMcpAlertTools`, `GTMcpConnectorTools` or `GTMcpHelpTools` —
-  `McpSecurityConfig.gtMcpToolSpecifications` builds the list with `SyncStatelessMcpToolProvider`. No other bean may become a public tool. The stateless endpoint path is
+  `GTMcpReadTools`, `GTMcpAlertTools`, `GTMcpConnectorTools`, `GTMcpImportTemplateTools`, `GTMcpCalendarRuleTools` or
+  `GTMcpHelpTools` — `McpSecurityConfig.gtMcpToolSpecifications` builds the list with `SyncStatelessMcpToolProvider`. No other bean may become a public tool. The stateless endpoint path is
   `spring.ai.mcp.server.streamable-http.mcp-endpoint`, not a `stateless.*` property.
 - **The help tools read only the documentation index** (`grafioschtrader.mcp.help`), the `helpindex.json` per language
   that the gt-user-manual build publishes (`layouts/home.helpindex.json` there; its format is a contract with every
