@@ -13,7 +13,6 @@ import org.springframework.stereotype.Service;
 
 import grafiosch.entities.GNet;
 import grafiosch.entities.GNetConfig;
-import grafiosch.entities.MultilanguageString;
 import grafiosch.gnet.GNetMessageCode;
 import grafiosch.gnet.GNetRequestBudgetService;
 import grafiosch.gnet.GNetTimeoutHelper;
@@ -24,15 +23,12 @@ import grafiosch.m2m.client.BaseDataClient.SendResult;
 import grafiosch.repository.GNetJpaRepository;
 import grafiosch.repository.GlobalparametersJpaRepository;
 import grafioschtrader.connector.instrument.IFeedConnector.FeedSupport;
-import grafioschtrader.entities.Assetclass;
 import grafioschtrader.entities.GTNetSecurityImpPos;
 import grafioschtrader.gtnet.model.ConnectorHint;
 import grafioschtrader.gtnet.model.ConnectorHint.ConnectorCapability;
 import grafioschtrader.gtnet.model.SecurityGtnetLookupDTO;
 import grafioschtrader.gtnet.model.SecurityGtnetLookupRequest;
 import grafioschtrader.gtnet.model.SecurityGtnetLookupResponse;
-import grafioschtrader.gtnet.model.SubCategoryDetector;
-import grafioschtrader.gtnet.model.SubCategoryScheme;
 import grafioschtrader.gtnet.model.msg.SecurityBatchLookupMsg;
 import grafioschtrader.gtnet.model.msg.SecurityBatchLookupResponseMsg;
 import grafioschtrader.gtnet.model.msg.SecurityLookupMsg;
@@ -526,12 +522,8 @@ public class GTNetSecurityLookupService {
   }
 
   /**
-   * Finds a matching local asset class for the given DTO. Matching priority:
-   * <ol>
-   * <li>Exact match: categoryType + specialInvestmentInstrument + subCategoryNLS (best similarity score)</li>
-   * <li>Scheme match: categoryType + specialInvestmentInstrument + same categorization scheme</li>
-   * <li>Partial match: categoryType + specialInvestmentInstrument only</li>
-   * </ol>
+   * Finds the local asset class for the given DTO among those with the same category and financial instrument, see
+   * {@link AssetclassMatcher}.
    *
    * @param dto the security DTO to process
    */
@@ -539,97 +531,9 @@ public class GTNetSecurityLookupService {
     if (dto.getCategoryType() == null || dto.getSpecialInvestmentInstrument() == null) {
       return;
     }
-
-    List<Assetclass> candidates = assetclassJpaRepository.findByCategoryTypeAndSpecialInvestmentInstrument(
-        dto.getCategoryType().getValue(), dto.getSpecialInvestmentInstrument().getValue());
-
-    if (candidates.isEmpty()) {
-      log.debug("No local asset class found for categoryType={}, specialInvestmentInstrument={}", dto.getCategoryType(),
-          dto.getSpecialInvestmentInstrument());
-      return;
-    }
-
-    SubCategoryScheme dtoScheme = dto.getSubCategoryScheme();
-    Assetclass schemeMatch = null;
-    Assetclass bestMatch = null;
-    double bestSimilarity = 0.0;
-
-    // Find the BEST match with subCategoryNLS text (highest similarity score)
-    if (dto.getSubCategoryNLS() != null && !dto.getSubCategoryNLS().isEmpty()) {
-      for (Assetclass candidate : candidates) {
-        double similarity = getSubCategorySimilarity(candidate, dto.getSubCategoryNLS());
-        if (similarity >= SubCategoryDetector.SIMILARITY_THRESHOLD && similarity > bestSimilarity) {
-          bestSimilarity = similarity;
-          bestMatch = candidate;
-        }
-        // Track first candidate with matching scheme for fallback
-        if (schemeMatch == null && dtoScheme != null && dtoScheme != SubCategoryScheme.UNKNOWN) {
-          SubCategoryScheme candidateScheme = detectLocalScheme(candidate);
-          if (candidateScheme == dtoScheme) {
-            schemeMatch = candidate;
-          }
-        }
-      }
-    }
-
-    // Use the best match if found
-    if (bestMatch != null) {
-      dto.setMatchedAssetClassId(bestMatch.getIdAssetClass());
-      dto.setAssetClassMatchType("EXACT");
-      log.debug("Best asset class match for {}: idAssetClass={}, similarity={}", dto.getIsin(),
-          bestMatch.getIdAssetClass(), bestSimilarity);
-      return;
-    }
-
-    // Fallback to scheme match (same categorization approach)
-    if (schemeMatch != null) {
-      dto.setMatchedAssetClassId(schemeMatch.getIdAssetClass());
-      dto.setAssetClassMatchType("SCHEME_MATCH");
-      log.debug("Scheme-based asset class match for {}: idAssetClass={}, scheme={}", dto.getIsin(),
-          schemeMatch.getIdAssetClass(), dtoScheme);
-      return;
-    }
-
-    // Final fallback to first match by categoryType + specialInvestmentInstrument
-    dto.setMatchedAssetClassId(candidates.get(0).getIdAssetClass());
-    dto.setAssetClassMatchType("PARTIAL");
-    log.debug("Partial asset class match for {}: idAssetClass={}", dto.getIsin(), candidates.get(0).getIdAssetClass());
-  }
-
-  /**
-   * Calculates the maximum similarity score between a local asset class subcategory and the DTO subcategory values.
-   * Compares each language that exists in both and returns the highest similarity score found.
-   *
-   * @return the highest similarity score (0.0 to 1.0), or 0.0 if no comparison was possible
-   */
-  private double getSubCategorySimilarity(Assetclass assetclass, java.util.Map<String, String> dtoSubCategory) {
-    MultilanguageString localSubCat = assetclass.getSubCategoryNLS();
-    if (localSubCat == null || localSubCat.getMap() == null || localSubCat.getMap().isEmpty()) {
-      return 0.0;
-    }
-
-    double maxSimilarity = 0.0;
-    for (java.util.Map.Entry<String, String> entry : dtoSubCategory.entrySet()) {
-      String localValue = localSubCat.getMap().get(entry.getKey());
-      if (localValue != null) {
-        double similarity = SubCategoryDetector.getSimilarity(localValue, entry.getValue());
-        if (similarity > maxSimilarity) {
-          maxSimilarity = similarity;
-          log.debug("Similarity check: '{}' vs '{}' = {}", localValue, entry.getValue(), similarity);
-        }
-      }
-    }
-    return maxSimilarity;
-  }
-
-  /**
-   * Detects the categorization scheme of a local asset class.
-   */
-  private SubCategoryScheme detectLocalScheme(Assetclass assetclass) {
-    MultilanguageString subCat = assetclass.getSubCategoryNLS();
-    if (subCat == null || subCat.getMap() == null || subCat.getMap().isEmpty()) {
-      return SubCategoryScheme.UNKNOWN;
-    }
-    return SubCategoryDetector.detect(subCat.getMap());
+    AssetclassMatcher.match(dto, assetclassJpaRepository.findByCategoryTypeAndSpecialInvestmentInstrument(
+        dto.getCategoryType().getValue(), dto.getSpecialInvestmentInstrument().getValue()));
+    log.debug("Asset class match for {}: idAssetClass={}, type={}", dto.getIsin(), dto.getMatchedAssetClassId(),
+        dto.getAssetClassMatchType());
   }
 }

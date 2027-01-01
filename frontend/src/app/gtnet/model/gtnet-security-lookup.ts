@@ -125,8 +125,11 @@ export interface SecurityGtnetLookupDTO {
 
   /** Matched local asset class ID based on categoryType, specialInvestmentInstrument, and subCategoryNLS */
   matchedAssetClassId?: number;
-  /** Asset class match type: EXACT (with subCategoryNLS), PARTIAL (categoryType + specialInvestmentInstrument only), SCHEME_MATCH */
-  assetClassMatchType?: 'EXACT' | 'PARTIAL' | 'SCHEME_MATCH';
+  /**
+   * Asset class match type: EXACT (same label in subCategoryNLS), SIMILAR (label is only spelled similarly),
+   * SCHEME_MATCH (same categorization scheme), PARTIAL (categoryType + specialInvestmentInstrument only)
+   */
+  assetClassMatchType?: 'EXACT' | 'SIMILAR' | 'SCHEME_MATCH' | 'PARTIAL';
 }
 
 /**

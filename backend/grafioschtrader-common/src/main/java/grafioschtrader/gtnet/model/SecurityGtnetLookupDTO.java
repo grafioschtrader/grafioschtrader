@@ -177,7 +177,9 @@ public class SecurityGtnetLookupDTO {
   @Schema(description = "Matched local asset class ID based on categoryType, specialInvestmentInstrument, and subCategoryNLS")
   private Integer matchedAssetClassId;
 
-  @Schema(description = "Asset class match type: EXACT (with subCategoryNLS), PARTIAL (categoryType + specialInvestmentInstrument only), SCHEME_MATCH (same categorization scheme)")
+  @Schema(description = """
+      Asset class match type: EXACT (same label in subCategoryNLS), SIMILAR (label is only spelled similarly),
+      SCHEME_MATCH (same categorization scheme), PARTIAL (categoryType + specialInvestmentInstrument only)""")
   private String assetClassMatchType;
 
   public SecurityGtnetLookupDTO() {

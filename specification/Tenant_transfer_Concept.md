@@ -211,9 +211,9 @@ failed run consists only of valid shared instruments and is harmless. A `RefIdRe
 
 1. **Stock exchanges** — match by MIC (`StockexchangeJpaRepository.findByMic`), then by name;
    create if missing. Existing rows are never modified (decision 6).
-2. **Asset classes** — match with the existing logic: exact (categoryType,
-   specialInvestmentInstrument, subCategoryNLS via `SubCategoryDetector.isSimilar`, ≥ 0.85
-   Jaro-Winkler), then scheme match, then partial (problem B). Create when no match. Every
+2. **Asset classes** — match with the existing logic in `AssetclassMatcher`: exact (categoryType,
+   specialInvestmentInstrument, same subCategoryNLS label in one language), then similar label
+   (≥ 0.85 Jaro-Winkler), then scheme match, then partial (problem B). Create when no match. Every
    **non-exact** match is listed per item in the report with its match evidence (both value
    sets, similarity score); EXACT matches are reported silently in the counts.
 3. **Platform data** (problem-B analog) — matched by their real identities, never by
@@ -425,7 +425,7 @@ data corrections, …).
 | `MyDataExportDeleteDefinition` SELECT queries (`grafioschtrader-server/.../exportdelete/`) | **Starting-point reference only** for tenant scoping — requires audit before reuse; known defects listed in §1 (CURRENCYPAIR/SECURITYCURRENCY join bug, HISTORYQUOTE subset + `active_to_date` gate, whole-table shared exports). The exporter gets new, tested reachability queries. |
 | `CopyTenantService` (`grafioschtrader-server/.../repository/`) | Authoritative checklist of tenant-internal dependencies and remap order: portfolio → security account → cash account (incl. margin link) → standing order → watchlist → transaction (two-pass for `connectedIdTransaction`) → UDF (incl. `json_values` key remap) → `updateTenantReference` for `id_watchlist_performance`. Its raw same-instance copy is not the transfer engine, but its structure is the model for the `RefIdRemapper` order. |
 | `SecurityGtnetLookupDTO` (`grafioschtrader-common/.../gtnet/model/`) | Basis of the security descriptor in `securities.json` (shared, extended with refId/private/splits/dividends/note). |
-| `SubCategoryDetector` | Asset-class matching (problem B); non-exact results reported per item (§4.1). |
+| `AssetclassMatcher`, `SubCategoryDetector` | Asset-class matching (problem B); non-exact results reported per item (§4.1). |
 | `GTNetSecurityImportTask.createSecurityFromDTO` / connector matching / gap recording / per-instrument commit pattern / dedicated daily budget | Security create step and stage-1 structure (problems C, F); extract into a service shared by task and transfer import. `findExistingSecurity` is reused **only** for its ISIN+currency branch — its bare ticker+currency fallback is replaced (§4.1). |
 | `TransactionJpaRepositoryImpl.saveOnlyAttributesFormImport`, `updateCreateCashaccountTransfer` | Transaction replay (decision 2, problem E). |
 | `Transaction.skipClosedUntilCheck` transient flag | Precedent for the new `skipTradingDayCheck` replay flag (§4.2). |

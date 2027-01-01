@@ -447,7 +447,7 @@ public class GTNetSecurityImportTask implements ITask {
    * Scoring criteria (highest score wins):
    * <ul>
    * <li>Connector match score: 0-4 points (one for each matched connector type)</li>
-   * <li>Asset class match type: EXACT=3, SCHEME_MATCH=2, PARTIAL=1</li>
+   * <li>Asset class match type: EXACT=3, SIMILAR and SCHEME_MATCH=2, PARTIAL=1</li>
    * <li>Stock exchange MIC presence: +1 point if MIC is available</li>
    * </ul>
    *
@@ -473,7 +473,7 @@ public class GTNetSecurityImportTask implements ITask {
     String matchType = dto.getAssetClassMatchType();
     if ("EXACT".equals(matchType)) {
       score += 3;
-    } else if ("SCHEME_MATCH".equals(matchType)) {
+    } else if ("SIMILAR".equals(matchType) || "SCHEME_MATCH".equals(matchType)) {
       score += 2;
     } else if ("PARTIAL".equals(matchType)) {
       score += 1;
@@ -645,7 +645,7 @@ public class GTNetSecurityImportTask implements ITask {
    * <p>
    * Gaps are recorded for:
    * <ul>
-   * <li>Asset class mismatch: when the asset class match type is not EXACT</li>
+   * <li>Asset class mismatch: when the asset class match type is not EXACT, a similar label included</li>
    * <li>Connector gaps: when the remote peer has a connector hint but no local connector was matched</li>
    * </ul>
    *

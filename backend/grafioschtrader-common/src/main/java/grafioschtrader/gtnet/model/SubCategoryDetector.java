@@ -1,5 +1,6 @@
 package grafioschtrader.gtnet.model;
 
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -82,23 +83,23 @@ public class SubCategoryDetector {
   }
 
   /**
-   * Compares two subcategory text values using Jaro-Winkler similarity. Returns true if similarity is >=
-   * SIMILARITY_THRESHOLD (85%). Handles typos, plurals, and slight variations.
+   * Checks whether two sub-asset class labels are the same apart from upper and lower case and extra white space.
    *
-   * @param text1 first text value
-   * @param text2 second text value
-   * @return true if texts are similar enough to be considered a match
+   * @param text1 first label, may be null
+   * @param text2 second label, may be null
+   * @return true if both labels have a text and it is the same
    */
-  public static boolean isSimilar(String text1, String text2) {
-    if (text1 == null || text2 == null) {
-      return false;
-    }
-    double score = SIMILARITY.apply(text1.toLowerCase(), text2.toLowerCase());
-    return score >= SIMILARITY_THRESHOLD;
+  public static boolean isSameLabel(String text1, String text2) {
+    return text1 != null && text2 != null && !text1.isBlank() && normalize(text1).equals(normalize(text2));
+  }
+
+  private static String normalize(String text) {
+    return text.strip().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
   }
 
   /**
-   * Returns the Jaro-Winkler similarity score between two texts (0.0 to 1.0).
+   * Returns the Jaro-Winkler similarity score between two texts (0.0 to 1.0). A high score does not mean that both
+   * texts name the same group, because labels like "Stocks USA" and "Stocks UK" differ in a few characters only.
    *
    * @param text1 first text value
    * @param text2 second text value
