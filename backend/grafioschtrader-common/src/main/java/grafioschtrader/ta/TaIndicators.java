@@ -3,8 +3,8 @@ package grafioschtrader.ta;
 /**
  * Enumerates the types of technical analysis (TA) indicators supported for calculations.
  * <p>
- * The system supports overlay indicators (SMA, EMA) that are displayed on the price chart, and oscillator indicators
- * (RSI) that are displayed in a separate panel below the price chart.
+ * The system supports overlay indicators (SMA, EMA, Bollinger Bands) that are displayed on the price chart, and
+ * oscillator indicators (RSI, MACD) that are displayed in a separate panel below the price chart.
  * </p>
  */
 public enum TaIndicators {
@@ -32,7 +32,24 @@ public enum TaIndicators {
    * Displayed in a separate panel below the price chart.
    * </p>
    */
-  RSI(true);
+  RSI(true),
+  /**
+   * Bollinger Bands.
+   * <p>
+   * A simple moving average with a band above and below it, whose distance is a multiple of the standard deviation of
+   * the prices in the same window. Displayed as an overlay on the price chart.
+   * </p>
+   */
+  BOLLINGER(false),
+  /**
+   * Moving Average Convergence Divergence (MACD).
+   * <p>
+   * The difference of two exponential moving averages together with its signal line and the histogram of the distance
+   * between both. It is measured in units of the price and oscillates around zero without bounds. Displayed in a
+   * separate panel below the price chart.
+   * </p>
+   */
+  MACD(true);
 
   private final boolean oscillator;
 
@@ -43,9 +60,9 @@ public enum TaIndicators {
   /**
    * Indicates whether this indicator is an oscillator type.
    * <p>
-   * Oscillator indicators (like RSI) have bounded output ranges (typically 0-100) and should be displayed in a separate
-   * panel below the price chart. Non-oscillator indicators (like SMA, EMA) follow the price and should be displayed as
-   * overlays on the main price chart.
+   * Oscillator indicators have a scale of their own, either bounded like the RSI (0-100) or around zero like the MACD,
+   * and should be displayed in a separate panel below the price chart. Non-oscillator indicators (like SMA, EMA) follow
+   * the price and should be displayed as overlays on the main price chart.
    * </p>
    *
    * @return true if this is an oscillator indicator, false otherwise

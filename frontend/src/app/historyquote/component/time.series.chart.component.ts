@@ -79,6 +79,14 @@ import {
   svgFromDataUrl,
   TRANSACTION_MARKER_META
 } from '../model/security-chart-pdf';
+import {
+  layoutSubPanels,
+  MACD_AXIS,
+  RSI_AXIS,
+  SubPanelAxis,
+  taTraceStyle,
+  VOLUME_AXIS
+} from '../model/ta-indicator.chart';
 import { TimeSeriesParam } from '../model/time.series.param';
 import { TimeSeriesQuotesService } from '../service/time.series.quotes.service';
 import { HistoryquoteService } from '../service/historyquote.service';
@@ -966,7 +974,7 @@ export class TimeSeriesChartComponent implements AfterViewInit, OnDestroy, IGlob
       name: 'Volume',
       x: slicedData.map((ohlc) => ohlc.date),
       y: slicedData.map((ohlc) => ohlc.volume ?? null),
-      yaxis: 'y4',
+      yaxis: VOLUME_AXIS,
       marker: { color: colors },
       showlegend: true
     };
@@ -1534,46 +1542,44 @@ export class TimeSeriesChartComponent implements AfterViewInit, OnDestroy, IGlob
   private createTaTrace(iDef: IndicatorDefinition): void {
     this.removeTaTraces(iDef);
     iDef.taTraceIndicatorDataList.forEach((taTraceIndicatorData: TaTraceIndicatorData) => {
-      const foundStartIndex = AppHelper.binarySearch(
-        taTraceIndicatorData.taIndicatorData,
-        moment(this.fromDate).format(BaseSettings.FORMAT_DATE_SHORT_NATIVE),
-        this.compareHistoricalFN
+      const foundStartIndex = Math.abs(
+        AppHelper.binarySearch(
+          taTraceIndicatorData.taIndicatorData,
+          moment(this.fromDate).format(BaseSettings.FORMAT_DATE_SHORT_NATIVE),
+          this.compareHistoricalFN
+        )
       );
-
+      const shownData = taTraceIndicatorData.taIndicatorData.slice(foundStartIndex);
+      const y = shownData.map((taIndicatorData) => this.getTaDisplayValue(iDef, taIndicatorData.value));
+      const style = taTraceStyle(taTraceIndicatorData.traceName, y);
+      const name = style.labelKey ? this.translateService.instant(style.labelKey) : taTraceIndicatorData.traceName;
       const trace: any = {
         type: 'scatter',
         mode: 'lines',
-        name: `${taTraceIndicatorData.traceName} (${taTraceIndicatorData.period})`,
-        x: taTraceIndicatorData.taIndicatorData
-          .slice(foundStartIndex, taTraceIndicatorData.taIndicatorData.length)
-          .map((taIndicatorData) => taIndicatorData.date),
-        line: { width: 1 }
+        name: taTraceIndicatorData.parameters ? `${name} (${taTraceIndicatorData.parameters})` : name,
+        x: shownData.map((taIndicatorData) => taIndicatorData.date),
+        y,
+        yaxis: iDef.yAxis,
+        line: { width: 1 },
+        ...style.trace
       };
-
-      if (iDef.isOscillator) {
-        // Oscillator indicators (RSI) display on separate y-axis with 0-100 scale
-        // Use yaxis3 since yaxis2 is reserved for holdings
-        trace.yaxis = 'y3';
-        trace.y = taTraceIndicatorData.taIndicatorData
-          .slice(foundStartIndex, taTraceIndicatorData.taIndicatorData.length)
-          .map((taIndicatorData) => taIndicatorData.value);
-      } else {
-        // Overlay indicators (SMA/EMA) follow the price chart
-        trace.y = taTraceIndicatorData.taIndicatorData
-          .slice(foundStartIndex, taTraceIndicatorData.taIndicatorData.length)
-          .map((taIndicatorData) =>
-            this.usePercentage
-              ? this.loadedData[0].factor != null
-                ? taIndicatorData.value * this.loadedData[0].factor - 100
-                : null
-              : taIndicatorData.value
-          );
-      }
 
       const chartElement = this.chartElement();
       this.plotly?.addTraces(chartElement.nativeElement, trace);
       taTraceIndicatorData.traceIndex = chartElement.nativeElement.data.length - 1;
     });
+  }
+
+  /**
+   * The value of an indicator on its axis. Overlay indicators follow the price chart, also when it shows percentages;
+   * oscillators have a scale of their own.
+   */
+  private getTaDisplayValue(iDef: IndicatorDefinition, value: number): number | null {
+    if (iDef.isOscillator || !this.usePercentage) {
+      return value;
+    }
+    const factor = this.loadedData[0].factor;
+    return factor != null ? value * factor - 100 : null;
   }
 
   private redoTaAfterDateChange(): void {
@@ -1727,9 +1733,6 @@ export class TimeSeriesChartComponent implements AfterViewInit, OnDestroy, IGlob
     shapes: any[] = []
   ): any {
     const dateNative = moment(this.fromDate).format(BaseSettings.FORMAT_DATE_SHORT_NATIVE);
-    // Oscillators can only be displayed when showing a single security
-    const hasOscillator = this.loadedData.length === 1 && this.indicatorDefinitions.hasShownOscillator();
-    const hasVolume = this.showVolume && this.loadedData.length === 1 && this.volumeAvailable;
 
     // Determine chart title based on selected chart type
     let chartTitle = 'LINE_CHART';
@@ -1770,80 +1773,59 @@ export class TimeSeriesChartComponent implements AfterViewInit, OnDestroy, IGlob
       shapes: shapes
     };
 
-    // Configure subplot layout based on active subcharts
-    if (hasOscillator && hasVolume) {
-      // Price: 50%, Volume: 17%, RSI: 25%, gaps: 8%
-      layout.grid = {
-        rows: 3,
-        columns: 1,
-        pattern: 'independent',
-        roworder: 'top to bottom'
-      };
-      layout.yaxis.domain = [0.5, 1];
-      layout.yaxis4 = {
-        domain: [0.3, 0.47],
-        autorange: true,
-        fixedrange: true,
-        showgrid: true,
-        gridcolor: 'rgba(128, 128, 128, 0.3)'
-      };
-      layout.yaxis3 = {
-        domain: [0, 0.25],
-        range: [0, 100],
-        fixedrange: true,
-        dtick: 10,
-        showgrid: true,
-        gridcolor: 'rgba(128, 128, 128, 0.3)'
-      };
-      layout.xaxis.rangeslider.thickness = 0.03;
-    } else if (hasVolume) {
-      // Price: 70%, Volume: 25%, gap: 5%
-      layout.grid = {
-        rows: 2,
-        columns: 1,
-        pattern: 'independent',
-        roworder: 'top to bottom'
-      };
-      layout.yaxis.domain = [0.3, 1];
-      layout.yaxis4 = {
-        domain: [0, 0.25],
-        autorange: true,
-        fixedrange: true,
-        showgrid: true,
-        gridcolor: 'rgba(128, 128, 128, 0.3)'
-      };
-      layout.xaxis.rangeslider.thickness = 0.04;
-    } else if (hasOscillator) {
-      // Use grid layout with 2 rows
-      layout.grid = {
-        rows: 2,
-        columns: 1,
-        pattern: 'independent',
-        roworder: 'top to bottom'
-      };
-      // Price chart takes 65% height (top)
-      layout.yaxis.domain = [0.35, 1];
-      // RSI/oscillator takes 30% height (bottom), with 5% gap
-      layout.yaxis3 = {
-        domain: [0, 0.3],
-        range: [0, 100],
-        fixedrange: true,
-        dtick: 10,
-        showgrid: true,
-        gridcolor: 'rgba(128, 128, 128, 0.3)'
-      };
-      // Adjust rangeslider to not overlap with RSI panel
-      layout.xaxis.rangeslider.thickness = 0.05;
-    } else {
-      // Reset to full height when no subcharts are shown
-      layout.yaxis.domain = [0, 1];
-    }
+    this.addSubPanels(layout);
 
     if (holdingLayout) {
       Object.assign(layout, holdingLayout);
     }
     PlotlyHelper.translateLayout(this.translateService, layout);
     return layout;
+  }
+
+  /**
+   * Places the volume and the oscillator indicators in panels below the prices. They are only displayed when a single
+   * instrument is shown.
+   *
+   * @param layout the layout of the chart; its price axis and range slider make room for the panels
+   */
+  private addSubPanels(layout: any): void {
+    const panels: SubPanelAxis[] = [];
+    if (this.loadedData.length === 1) {
+      if (this.showVolume && this.volumeAvailable) {
+        panels.push(VOLUME_AXIS);
+      }
+      panels.push(...this.indicatorDefinitions.getShownOscillatorAxes());
+    }
+    const subPanels = layoutSubPanels(panels);
+    if (!subPanels) {
+      layout.yaxis.domain = [0, 1];
+      return;
+    }
+    layout.grid = {
+      rows: panels.length + 1,
+      columns: 1,
+      pattern: 'independent',
+      roworder: 'top to bottom'
+    };
+    layout.yaxis.domain = subPanels.priceDomain;
+    layout.xaxis.rangeslider.thickness = subPanels.rangesliderThickness;
+    // Plotly names the axis y3 of a trace yaxis3 in the layout
+    subPanels.panelDomains.forEach(
+      (domain, axis) => (layout[axis.replace('y', 'yaxis')] = { domain, ...this.getSubPanelAxis(axis) })
+    );
+  }
+
+  private getSubPanelAxis(axis: SubPanelAxis): Record<string, unknown> {
+    const common = { fixedrange: true, showgrid: true, gridcolor: 'rgba(128, 128, 128, 0.3)' };
+    switch (axis) {
+      case RSI_AXIS:
+        return { ...common, range: [0, 100], dtick: 10 };
+      case MACD_AXIS:
+        // The MACD oscillates around zero, in units of the price
+        return { ...common, autorange: true, zeroline: true, zerolinewidth: 2 };
+      case VOLUME_AXIS:
+        return { ...common, autorange: true };
+    }
   }
 }
 

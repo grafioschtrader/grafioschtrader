@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -47,12 +48,16 @@ import grafioschtrader.ta.TaFormDefinition;
 import grafioschtrader.ta.TaIndicatorHelper;
 import grafioschtrader.ta.TaIndicators;
 import grafioschtrader.ta.TaTraceIndicatorData;
+import grafioschtrader.ta.indicator.model.BollingerInput;
+import grafioschtrader.ta.indicator.model.MacdInputPeriod;
 import grafioschtrader.ta.indicator.model.ShortMediumInputPeriod;
 import grafioschtrader.ta.indicator.model.ShortMediumLongInputPeriod;
 import grafioschtrader.types.HistoryquoteCreateType;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validator;
 import tools.jackson.databind.ObjectMapper;
 
@@ -154,8 +159,33 @@ public class HistoryquoteResource extends HistoryquoteResourceBase<Historyquote>
       taTraceIndicatorData = historyquoteJpaRepository.getTaWithShortMediumInputPeriod(idSecuritycurrency, taIndicator,
           shortMediumInputPeriod, includeDividends);
       break;
+    case BOLLINGER:
+      taTraceIndicatorData = historyquoteJpaRepository.getBollingerBands(idSecuritycurrency,
+          readValidTaModel(dynamicModel, BollingerInput.class), includeDividends);
+      break;
+    case MACD:
+      taTraceIndicatorData = historyquoteJpaRepository.getMacd(idSecuritycurrency,
+          readValidTaModel(dynamicModel, MacdInputPeriod.class), includeDividends);
+      break;
     }
     return new ResponseEntity<>(taTraceIndicatorData, HttpStatus.OK);
+  }
+
+  /**
+   * Reads the parameters of an indicator. The body is a plain text because its structure depends on the indicator, so
+   * the constraints of the model are checked here instead of by {@code @Valid}.
+   *
+   * @param dynamicModel the request body as JSON
+   * @param modelClass   the input model of the indicator
+   * @return the input model with all constraints fulfilled
+   */
+  private <T> T readValidTaModel(String dynamicModel, Class<T> modelClass) {
+    T model = jacksonObjectMapper.readValue(dynamicModel, modelClass);
+    Set<ConstraintViolation<T>> violations = validator.validate(model);
+    if (!violations.isEmpty()) {
+      throw new ConstraintViolationException(violations);
+    }
+    return model;
   }
 
   @Operation(summary = "Returns the supported separators for numbers and the date formats", description = "May be used to show this selection in the UI", tags = {

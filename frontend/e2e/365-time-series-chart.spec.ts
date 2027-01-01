@@ -57,7 +57,9 @@ const RX = {
   holding: /^(Bestand|Holding)$/i,
   volume: /^(Menge|Volume)$/i,
   sma: /(Einfacher\s+gleitender\s+Mittelwert|Simple\s+Moving\s+Average)/i,
-  rsi: /^RSI$/i
+  rsi: /^RSI$/i,
+  bollinger: /^Bollinger[- ](B.nder|Bands)$/i,
+  macd: /^MACD$/i
 };
 
 function exactText(value: string): RegExp {
@@ -229,9 +231,10 @@ async function openChartContextMenu(page: Page): Promise<Locator> {
 
 async function editIndicator(
   page: Page,
-  indicator: 'SMA' | 'EMA' | 'RSI',
+  indicator: 'SMA' | 'EMA' | 'RSI' | 'BOLLINGER' | 'MACD',
   parentName: RegExp,
-  values: Record<string, number>
+  values: Record<string, number>,
+  legendParameters: string[] = Object.values(values).map(String)
 ): Promise<void> {
   const menu = await openChartContextMenu(page);
   const parent = menu.getByRole('menuitem', { name: parentName }).first();
@@ -271,11 +274,11 @@ async function editIndicator(
     Object.fromEntries(Object.entries(values).map(([field, value]) => [field, String(value)]))
   );
   await dialog.waitFor({ state: 'hidden', timeout: 10_000 });
-  for (const period of Object.values(values)) {
+  for (const parameters of legendParameters) {
     await expect
-      .poll(async () => (await plotState(page)).names.some((name) => name.includes(`(${period})`)), {
+      .poll(async () => (await plotState(page)).names.some((name) => name.includes(`(${parameters})`)), {
         timeout: 30_000,
-        message: `${indicator} period ${period} was not plotted`
+        message: `${indicator} with parameters ${parameters} was not plotted`
       })
       .toBe(true);
   }
@@ -445,6 +448,27 @@ test.describe.serial('time-series chart interaction', () => {
     await editIndicator(page, 'RSI', RX.rsi, { taShortPeriod: 7, taMediumPeriod: 14 });
     await expect.poll(async () => (await plotState(page)).yAxes.includes('y3'), { timeout: 15_000 }).toBe(true);
 
+    await editIndicator(page, 'BOLLINGER', RX.bollinger, { taPeriod: 25, taStandardDeviations: 2.5 }, ['25, 2.5']);
+    await editIndicator(page, 'MACD', RX.macd, { taShortPeriod: 10, taLongPeriod: 20, taSignalPeriod: 5 }, [
+      '10, 20',
+      '5'
+    ]);
+    // Histogram, MACD line and signal line share a panel of their own next to the one of the RSI.
+    await expect
+      .poll(async () => (await plotState(page)).yAxes.filter((axis) => axis === 'y5').length, { timeout: 15_000 })
+      .toBe(3);
+    expect((await plotState(page)).yAxes).toContain('y3');
+    await page
+      .locator('.fullChart')
+      .first()
+      .screenshot({ path: test.info().outputPath('indicators.png') });
+
+    await disableIndicator(page, RX.macd);
+    await expect.poll(async () => (await plotState(page)).yAxes.includes('y5'), { timeout: 15_000 }).toBe(false);
+    await disableIndicator(page, RX.bollinger);
+    await expect
+      .poll(async () => (await plotState(page)).names.some((name) => name.includes('(25, 2.5)')), { timeout: 15_000 })
+      .toBe(false);
     await disableIndicator(page, RX.rsi);
     await expect.poll(async () => (await plotState(page)).yAxes.includes('y3'), { timeout: 15_000 }).toBe(false);
     await disableIndicator(page, RX.ema);

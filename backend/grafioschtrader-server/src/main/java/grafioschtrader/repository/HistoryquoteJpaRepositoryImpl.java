@@ -2,12 +2,15 @@ package grafioschtrader.repository;
 
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Constructor;
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
 import java.text.ParseException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -61,10 +64,14 @@ import grafioschtrader.service.GlobalparametersService;
 import grafioschtrader.service.IndexPriceRoundingService;
 import grafioschtrader.ta.TaIndicators;
 import grafioschtrader.ta.TaTraceIndicatorData;
+import grafioschtrader.ta.indicator.calc.BollingerBands;
 import grafioschtrader.ta.indicator.calc.CalcAccessIndicator;
 import grafioschtrader.ta.indicator.calc.ExponentialMovingAverage;
+import grafioschtrader.ta.indicator.calc.MovingAverageConvergenceDivergence;
 import grafioschtrader.ta.indicator.calc.RelativeStrengthIndex;
 import grafioschtrader.ta.indicator.calc.SimpleMovingAverage;
+import grafioschtrader.ta.indicator.model.BollingerInput;
+import grafioschtrader.ta.indicator.model.MacdInputPeriod;
 import grafioschtrader.ta.indicator.model.ShortMediumInputPeriod;
 import grafioschtrader.ta.indicator.model.ShortMediumLongInputPeriod;
 import grafioschtrader.types.HistoryquoteCreateType;
@@ -581,6 +588,30 @@ public class HistoryquoteJpaRepositoryImpl extends BaseRepositoryImpl<Historyquo
     return taTraceIndicatorData;
   }
 
+  @Override
+  public List<TaTraceIndicatorData> getBollingerBands(Integer idSecuritycurrency, BollingerInput bollingerInput,
+      boolean includeDividends) {
+    BollingerBands bollingerBands = new BollingerBands(bollingerInput.taPeriod, bollingerInput.taStandardDeviations);
+    loadCloseForTa(idSecuritycurrency, includeDividends)
+        .forEach(historyquote -> bollingerBands.addData(historyquote.getDate(), historyquote.getClose()));
+    return bollingerBands.getTraces(
+        bollingerInput.taPeriod + ", " + new DecimalFormat("0.###", DecimalFormatSymbols.getInstance(Locale.ROOT))
+            .format(bollingerInput.taStandardDeviations));
+  }
+
+  @Override
+  public List<TaTraceIndicatorData> getMacd(Integer idSecuritycurrency, MacdInputPeriod macdInputPeriod,
+      boolean includeDividends) {
+    List<HistoryquoteDateClose> historyquoteDateClose = loadCloseForTa(idSecuritycurrency, includeDividends);
+    if (historyquoteDateClose.size() <= Math.max(macdInputPeriod.taShortPeriod, macdInputPeriod.taLongPeriod)) {
+      return List.of();
+    }
+    MovingAverageConvergenceDivergence macd = new MovingAverageConvergenceDivergence(macdInputPeriod.taShortPeriod,
+        macdInputPeriod.taLongPeriod, macdInputPeriod.taSignalPeriod, historyquoteDateClose.size());
+    historyquoteDateClose.forEach(historyquote -> macd.addData(historyquote.getDate(), historyquote.getClose()));
+    return macd.getTraces();
+  }
+
   /**
    * The closes a technical indicator is calculated on, adjusted like the chart line when dividends are included.
    *
@@ -610,7 +641,8 @@ public class HistoryquoteJpaRepositoryImpl extends BaseRepositoryImpl<Historyquo
     historyquoteDateClose
         .forEach(historyquote -> calcAccessIndicator.addData(historyquote.getDate(), historyquote.getClose()));
 
-    return new TaTraceIndicatorData(taIndicator, taIndicator.name(), period, calcAccessIndicator.getTaIndicatorData());
+    return new TaTraceIndicatorData(taIndicator, taIndicator.name(), String.valueOf(period),
+        calcAccessIndicator.getTaIndicatorData());
   }
 
   /**

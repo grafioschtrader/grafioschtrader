@@ -2,6 +2,7 @@ import { FieldConfig } from '../../lib/dynamic-form/models/field.config';
 import { FieldDescriptorInputAndShow } from '../../lib/dynamicfield/field.descriptor.input.and.show';
 import { MenuItem } from '@openng/optimus-ui/api';
 import type { Subscription } from 'rxjs';
+import { MACD_AXIS, PRICE_AXIS, RSI_AXIS, SubPanelAxis } from '../model/ta-indicator.chart';
 
 /**
  * Registry of indicator definitions for the chart.
@@ -12,22 +13,22 @@ export class IndicatorDefinitions {
   idSecuritycurrency: number | null = null;
 
   constructor() {
-    this.defMap.set(TaIndicators.SMA, new IndicatorDefinition(false));
-    this.defMap.set(TaIndicators.EMA, new IndicatorDefinition(false));
-    this.defMap.set(TaIndicators.RSI, new IndicatorDefinition(true));
+    this.defMap.set(TaIndicators.SMA, new IndicatorDefinition(PRICE_AXIS));
+    this.defMap.set(TaIndicators.EMA, new IndicatorDefinition(PRICE_AXIS));
+    this.defMap.set(TaIndicators.BOLLINGER, new IndicatorDefinition(PRICE_AXIS));
+    this.defMap.set(TaIndicators.RSI, new IndicatorDefinition(RSI_AXIS));
+    this.defMap.set(TaIndicators.MACD, new IndicatorDefinition(MACD_AXIS));
   }
 
   /**
-   * Check if any oscillator indicator is currently shown.
-   * Oscillator indicators (like RSI) require a separate subplot below the main chart.
+   * The axes of the shown oscillator indicators (like RSI and MACD), each of which requires a separate panel below the
+   * main chart, from top to bottom.
    */
-  hasShownOscillator(): boolean {
-    for (const [taIndicator, iDef] of this.defMap) {
-      if (iDef.shown && iDef.isOscillator) {
-        return true;
-      }
-    }
-    return false;
+  getShownOscillatorAxes(): SubPanelAxis[] {
+    return [...this.defMap.values()]
+      .filter((iDef) => iDef.shown)
+      .map((iDef) => iDef.yAxis)
+      .filter((yAxis): yAxis is SubPanelAxis => yAxis !== PRICE_AXIS);
   }
 }
 
@@ -47,17 +48,22 @@ export class IndicatorDefinition {
   /**
    * Creates an indicator definition.
    *
-   * @param isOscillator - If true, this indicator is an oscillator type (like RSI) that should be
-   *                       displayed in a separate subplot below the price chart with its own y-axis (0-100).
-   *                       If false, it's an overlay indicator (like SMA/EMA) displayed on the price chart.
+   * @param yAxis - The axis of its traces: the price axis for an overlay indicator (like SMA/EMA) displayed on the
+   *                price chart, or the axis of its own panel below the price chart for an oscillator (like RSI).
    */
-  constructor(public isOscillator: boolean) {}
+  constructor(public readonly yAxis: typeof PRICE_AXIS | SubPanelAxis) {}
+
+  get isOscillator(): boolean {
+    return this.yAxis !== PRICE_AXIS;
+  }
 }
 
 export enum TaIndicators {
   SMA,
   EMA,
-  RSI
+  RSI,
+  BOLLINGER,
+  MACD
 }
 
 export class TaEditReturn {
@@ -85,7 +91,8 @@ export interface TaIndicatorData {
 export interface TaTraceIndicatorData {
   taIndicator: TaIndicators;
   traceName: string;
-  period: number;
+  /** The parameters to show in brackets behind the name, absent for a trace without parameters of its own. */
+  parameters: string | null;
   taIndicatorData: TaIndicatorData[];
   traceIndex?: number;
 }

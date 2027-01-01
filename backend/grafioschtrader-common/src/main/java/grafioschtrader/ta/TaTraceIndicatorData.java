@@ -10,24 +10,26 @@ public class TaTraceIndicatorData {
   @Schema(description = "The specific technical indicator this trace belongs to (e.g., SMA, EMA). Defines the type of calculation performed.")
   public TaIndicators taIndicator;
 
-  @Schema(description = "It is the name of the enum as specified, therefore no NLS")
+  @Schema(description = """
+      Identifies the trace within its indicator. An indicator with one kind of line uses the name of the enum, e.g. SMA;
+      the others name their parts, e.g. MACD, MACD_SIGNAL and MACD_HISTOGRAM. The client chooses the appearance by it.""")
   public String traceName;
 
   @Schema(description = """
-      The calculation period (number of data points) used to compute this indicator trace, if applicable.
-      For example, for an SMA(20), the period would be 20. May be null for indicators that do not use a period or for sub-traces not directly tied to the main period.""")
-  public Integer period;
+      The parameters this trace was calculated with, as shown in brackets behind its name. For example "20" for an
+      SMA(20) or "12, 26" for a MACD line. Null for a trace without parameters of its own, such as the MACD histogram.""")
+  public String parameters;
 
   @Schema(description = """
       An array of individual data points for this indicator trace.
       Each entry typically contains a date and the calculated indicator value for that date.""")
   public TaIndicatorData[] taIndicatorData;
 
-  public TaTraceIndicatorData(TaIndicators taIndicator, String traceName, Integer period,
+  public TaTraceIndicatorData(TaIndicators taIndicator, String traceName, String parameters,
       TaIndicatorData[] taIndicatorData) {
     this.taIndicator = taIndicator;
     this.traceName = traceName;
-    this.period = period;
+    this.parameters = parameters;
     this.taIndicatorData = taIndicatorData;
   }
 

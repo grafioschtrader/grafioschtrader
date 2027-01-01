@@ -20,6 +20,8 @@ import grafioschtrader.entities.Historyquote;
 import grafioschtrader.entities.Securitycurrency;
 import grafioschtrader.ta.TaIndicators;
 import grafioschtrader.ta.TaTraceIndicatorData;
+import grafioschtrader.ta.indicator.model.BollingerInput;
+import grafioschtrader.ta.indicator.model.MacdInputPeriod;
 import grafioschtrader.ta.indicator.model.ShortMediumInputPeriod;
 import grafioschtrader.ta.indicator.model.ShortMediumLongInputPeriod;
 
@@ -168,6 +170,29 @@ public interface HistoryquoteJpaRepositoryCustom extends BaseRepositoryCustom<Hi
    */
   List<TaTraceIndicatorData> getTaWithShortMediumInputPeriod(Integer idSecuritycurrency, TaIndicators taIndicator,
       ShortMediumInputPeriod shortMediumInputPeriod, boolean includeDividends);
+
+  /**
+   * Calculates the Bollinger Bands on the closing prices without filled non-trading days.
+   *
+   * @param idSecuritycurrency The unique identifier for the security or currency pair.
+   * @param bollingerInput     The window and the width of the bands; all values are required.
+   * @param includeDividends   True to calculate the indicator on the total return closes.
+   * @return The lower band, the upper band and the moving average, or an empty list with too few closing prices.
+   */
+  List<TaTraceIndicatorData> getBollingerBands(Integer idSecuritycurrency, BollingerInput bollingerInput,
+      boolean includeDividends);
+
+  /**
+   * Calculates the MACD with its signal line and histogram on the closing prices without filled non-trading days.
+   *
+   * @param idSecuritycurrency The unique identifier for the security or currency pair.
+   * @param macdInputPeriod    The periods of the two moving averages and of the signal line; all values are required.
+   * @param includeDividends   True to calculate the indicator on the total return closes.
+   * @return The histogram, the MACD line and the signal line. Only the MACD line when the history does not suffice for
+   *         the signal line, and an empty list when it does not suffice for the longer moving average.
+   */
+  List<TaTraceIndicatorData> getMacd(Integer idSecuritycurrency, MacdInputPeriod macdInputPeriod,
+      boolean includeDividends);
 
   <S extends Securitycurrency<S>> HistoryquotesWithMissings<S> getHistoryqoutesByIdSecuritycurrencyWithMissing(
       int idSecuritycurrency, boolean isCurrencypair) throws InterruptedException, ExecutionException;
