@@ -31,6 +31,7 @@ import grafiosch.gnet.dataset.GNetDatasetSupplier;
 import grafioschtrader.connector.instrument.IFeedConnector.FeedSupport;
 import grafioschtrader.connector.instrument.generic.GenericFeedConnector;
 import grafioschtrader.entities.GenericConnectorDef;
+import grafioschtrader.entities.GenericConnectorEndpoint;
 import grafioschtrader.entities.Security;
 import grafioschtrader.gtnet.PeerConnectorMatcher;
 import grafioschtrader.gtnet.PeerListing;
@@ -194,7 +195,7 @@ class SecurityStatePeerIntegrationTest extends SecurityActionHintTestBase {
     GenericFeedConnector generic = securities.getFeedConnectors().stream()
         .filter(GenericFeedConnector.class::isInstance).map(GenericFeedConnector.class::cast)
         .filter(connector -> connector.getConnectorDef().getEndpoints().stream()
-            .anyMatch(endpoint -> "FS_HISTORY".equals(endpoint.getFeedSupport())))
+            .anyMatch(SecurityStatePeerIntegrationTest::isSecurityHistory))
         .findFirst().orElseThrow();
     GenericConnectorDef def = generic.getConnectorDef();
     String family = def.getShortId();
@@ -206,6 +207,33 @@ class SecurityStatePeerIntegrationTest extends SecurityActionHintTestBase {
     assertThat(matcher.match(family, def.getDomainUrl(), def.getRegexUrlPattern(), FeedSupport.FS_DIVIDEND)).isEmpty();
     assertThat(matcher.match("yahoo", null, null, FeedSupport.FS_DIVIDEND)).contains("gt.datafeed.yahoo");
     assertThat(matcher.match("yahoo", "https://elsewhere.example", null, FeedSupport.FS_HISTORY)).isEmpty();
+  }
+
+  @Test
+  @DisplayName("A generic connector that loads only currency pairs does not correspond for a security")
+  void endpointForCurrencyPairsOnly() {
+    GenericFeedConnector generic = securities.getFeedConnectors().stream()
+        .filter(GenericFeedConnector.class::isInstance).map(GenericFeedConnector.class::cast)
+        .filter(connector -> connector.getConnectorDef().getEndpoints().stream()
+            .anyMatch(SecurityStatePeerIntegrationTest::isSecurityHistory))
+        .findFirst().orElseThrow();
+    GenericConnectorDef def = generic.getConnectorDef();
+    List<GenericConnectorEndpoint> changed = def.getEndpoints().stream()
+        .filter(SecurityStatePeerIntegrationTest::isSecurityHistory).toList();
+    // The connector is shared by the whole test context, so its endpoint gets its type back
+    changed.forEach(endpoint -> endpoint.setInstrumentType("CURRENCY"));
+    try {
+      assertThat(matcher.match(def.getShortId(), def.getDomainUrl(), def.getRegexUrlPattern(), FeedSupport.FS_HISTORY))
+          .isEmpty();
+    } finally {
+      changed.forEach(endpoint -> endpoint.setInstrumentType("SECURITY"));
+    }
+    assertThat(matcher.match(def.getShortId(), def.getDomainUrl(), def.getRegexUrlPattern(), FeedSupport.FS_HISTORY))
+        .contains(generic.getID());
+  }
+
+  private static boolean isSecurityHistory(GenericConnectorEndpoint endpoint) {
+    return "FS_HISTORY".equals(endpoint.getFeedSupport()) && "SECURITY".equals(endpoint.getInstrumentType());
   }
 
   private void quote(Security security, LocalDate date, HistoryquoteCreateType type) {

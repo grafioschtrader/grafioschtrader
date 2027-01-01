@@ -18,8 +18,8 @@ export class GTNetSecurityImpPos implements BaseID {
 
   /**
    * List of gaps (mismatches) identified during the last GTNet import attempt.
-   * Contains details about what didn't match (asset class, connectors) when the
-   * import couldn't create a security.
+   * Contains details about what didn't match (asset class, connectors), also when a security was created or
+   * linked nevertheless. A connector gap is missing once the security has a connector for this feed.
    */
   gaps: GTNetSecurityImpGap[] | null = null;
 

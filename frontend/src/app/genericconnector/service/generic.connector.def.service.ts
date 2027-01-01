@@ -100,13 +100,17 @@ export class GenericConnectorDefService
       .pipe(catchError(this.handleError.bind(this)));
   }
 
-  /** Asks the GTNet peers for the connectors they offer. */
-  public getConnectorsOfPeers(): Observable<ConnectorPeerOffers> {
+  /**
+   * Asks the GTNet peers for the connectors they offer.
+   *
+   * @param shortId - Of the only connector to ask for; without it the peers are asked for all
+   */
+  public getConnectorsOfPeers(shortId?: string): Observable<ConnectorPeerOffers> {
     return this.httpClient
-      .get<ConnectorPeerOffers>(
-        `${BaseSettings.API_ENDPOINT}${AppSettings.GENERIC_CONNECTOR_KEY}/gtnet`,
-        this.getHeaders()
-      )
+      .get<ConnectorPeerOffers>(`${BaseSettings.API_ENDPOINT}${AppSettings.GENERIC_CONNECTOR_KEY}/gtnet`, {
+        ...this.getHeaders(),
+        params: shortId ? { shortId } : {}
+      })
       .pipe(catchError(this.handleError.bind(this)));
   }
 

@@ -1,16 +1,17 @@
-import { Component, computed, DestroyRef, inject, output, signal, viewChild } from '@angular/core';
+import { Component, computed, DestroyRef, inject, input, output, signal, viewChild } from '@angular/core';
 import { rxResource, takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TranslateModule, TranslateService } from '@ngx-translate/core';
 import { ConfirmationService } from '@openng/optimus-ui/api';
 import { ButtonModule } from '@openng/optimus-ui/button';
 import { DialogModule } from '@openng/optimus-ui/dialog';
 import { ProgressBarModule } from '@openng/optimus-ui/progressbar';
-import { finalize, Subscription } from 'rxjs';
+import { finalize, Subscription, tap } from 'rxjs';
 
 import {
   ConnectorCheckResult,
   ConnectorExample,
   ConnectorOfferRow,
+  ConnectorPeerOffers,
   ConnectorTakeOverTexts
 } from '../model/generic-connector-gtnet.model';
 import { GenericConnectorDefService } from '../service/generic.connector.def.service';
@@ -34,7 +35,7 @@ const KNOWN_PROBLEMS = [
 /**
  * Shows an administrator the connectors the GTNet peers offer, compared with the own ones. The selected one can be
  * tried, taken over or used to update the own connector. The definition is sent back as it was shown, so that a peer
- * changing its offer meanwhile has no effect.
+ * changing its offer meanwhile has no effect. With a short id it is about this connector only.
  */
 @Component({
   selector: 'generic-connector-peer-offers-dialog',
@@ -56,11 +57,16 @@ const KNOWN_PROBLEMS = [
       @if (!peerOffers.isLoading() && peerOffers.hasValue()) {
         @let answer = peerOffers.value();
         @if (answer.offers.length) {
-          <generic-connector-peer-offer-table [offers]="answer.offers" (offerSelected)="select($event)" />
+          <generic-connector-peer-offer-table
+            [offers]="answer.offers"
+            [selectedOffer]="selected()"
+            (offerSelected)="select($event)" />
         } @else if (answer.peersAsked === 0) {
           <p>{{ 'CONNECTOR_NO_PEER' | translate }}</p>
         } @else if (!answer.problems.length) {
-          <p>{{ 'CONNECTOR_NO_OFFER' | translate }}</p>
+          <p>
+            {{ (shortId() ? 'CONNECTOR_NO_OFFER_OF_ID' : 'CONNECTOR_NO_OFFER') | translate: { shortId: shortId() } }}
+          </p>
         }
         @for (problem of answer.problems; track problem.domain) {
           <p class="mb-1">{{ problem.domain }}: {{ problemKey(problem.code) | translate }}</p>
@@ -176,6 +182,8 @@ const KNOWN_PROBLEMS = [
   ]
 })
 export class GenericConnectorPeerOffersDialogComponent {
+  /** Short id of the only connector to ask for; without it the peers are asked for all. */
+  readonly shortId = input<string>();
   /** Emits whether a connector was saved. */
   readonly closeDialog = output<boolean>();
 
@@ -185,7 +193,13 @@ export class GenericConnectorPeerOffersDialogComponent {
   private readonly destroyRef = inject(DestroyRef);
   private readonly takeOverForm = viewChild(GenericConnectorTakeOverFormComponent);
 
-  readonly peerOffers = rxResource({ stream: () => this.genericConnectorDefService.getConnectorsOfPeers() });
+  readonly peerOffers = rxResource({
+    params: () => ({ shortId: this.shortId() }),
+    stream: ({ params }) =>
+      this.genericConnectorDefService
+        .getConnectorsOfPeers(params.shortId)
+        .pipe(tap((answer) => this.selectOnlyOffer(answer)))
+  });
   readonly selected = signal<ConnectorOfferRow | null>(null);
   readonly checkResult = signal<ConnectorCheckResult | null>(null);
   readonly checking = signal(false);
@@ -202,6 +216,13 @@ export class GenericConnectorPeerOffersDialogComponent {
     this.checkResult.set(null);
     this.savedMessage.set(null);
     this.selected.set(offer);
+  }
+
+  /** The single offer of the wanted connector needs no click. After saving, the message about it stays instead. */
+  private selectOnlyOffer(answer: ConnectorPeerOffers): void {
+    if (this.shortId() && answer.offers.length === 1 && !this.changed) {
+      this.select(answer.offers[0]);
+    }
   }
 
   problemKey(code: string): string {

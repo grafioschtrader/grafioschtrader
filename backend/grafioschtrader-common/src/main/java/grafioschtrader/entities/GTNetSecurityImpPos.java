@@ -97,7 +97,8 @@ public class GTNetSecurityImpPos extends BaseID<Integer> {
   @Schema(description = """
       List of gaps (mismatches) identified during the last GTNet import attempt.
       Transient field populated when loading positions for display. Contains details about
-      what didn't match (asset class, connectors) when the import couldn't create a security.""")
+      what didn't match (asset class, connectors), also when a security was created or linked
+      nevertheless. A connector gap is left out once the linked security has a connector for this feed.""")
   @Transient
   private List<GTNetSecurityImpGap> gaps;
 

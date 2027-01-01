@@ -97,7 +97,7 @@ public class GTNetSecurityImpPosJpaRepositoryImpl implements GTNetSecurityImpPos
     List<GTNetSecurityImpPos> positions = gtNetSecurityImpPosJpaRepository
         .findByIdGtNetSecurityImpHead(idGtNetSecurityImpHead);
 
-    // Populate gaps for positions without linked security
+    // Populate the gaps, also of positions with a linked security, as this may still lack a connector
     if (!positions.isEmpty()) {
       List<Integer> positionIds = positions.stream().map(GTNetSecurityImpPos::getIdGtNetSecurityImpPos)
           .collect(Collectors.toList());
@@ -109,11 +109,33 @@ public class GTNetSecurityImpPosJpaRepositoryImpl implements GTNetSecurityImpPos
 
       // Assign gaps to each position
       for (GTNetSecurityImpPos pos : positions) {
-        pos.setGaps(gapsByPosition.getOrDefault(pos.getIdGtNetSecurityImpPos(), Collections.emptyList()));
+        pos.setGaps(gapsByPosition.getOrDefault(pos.getIdGtNetSecurityImpPos(), Collections.emptyList()).stream()
+            .filter(gap -> isOpen(gap, pos.getSecurity())).toList());
       }
     }
 
     return positions;
+  }
+
+  /**
+   * Tells whether a gap still exists. The stored gap says what the import found; the security may have got a connector
+   * for this feed since then.
+   *
+   * @param gap      the gap found by the import
+   * @param security the security of the position, null when none is linked
+   * @return false when the security has a connector for the feed of the gap
+   */
+  private static boolean isOpen(GTNetSecurityImpGap gap, Security security) {
+    if (security == null) {
+      return true;
+    }
+    return switch (gap.getGapCodeType()) {
+    case HISTORY_CONNECTOR -> security.getIdConnectorHistory() == null;
+    case INTRADAY_CONNECTOR -> security.getIdConnectorIntra() == null;
+    case DIVIDEND_CONNECTOR -> security.getIdConnectorDividend() == null;
+    case SPLIT_CONNECTOR -> security.getIdConnectorSplit() == null;
+    case null, default -> true;
+    };
   }
 
   @Override

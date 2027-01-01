@@ -26,6 +26,7 @@ interface DisplayedOffer {
       [fieldsRevision]="fieldsRevision()"
       dataKey="rowKey"
       selectionMode="single"
+      [selection]="selectedRow()"
       (rowSelect)="offerSelected.emit(offers()[$event.data.rowKey])"
       (rowUnselect)="offerSelected.emit(null)"
       [scrollable]="false"
@@ -38,6 +39,8 @@ interface DisplayedOffer {
 })
 export class GenericConnectorPeerOfferTableComponent extends TableConfigBase {
   readonly offers = input.required<ConnectorOfferRow[]>();
+  /** The offer whose row is highlighted. */
+  readonly selectedOffer = input<ConnectorOfferRow | null>(null);
   readonly offerSelected = output<ConnectorOfferRow | null>();
 
   readonly displayedOffers = computed<DisplayedOffer[]>(() =>
@@ -53,6 +56,11 @@ export class GenericConnectorPeerOfferTableComponent extends TableConfigBase {
       peers: offer.peers.map((peer) => peer.domain).join(', ')
     }))
   );
+
+  readonly selectedRow = computed<DisplayedOffer | null>(() => {
+    const offer = this.selectedOffer();
+    return offer ? (this.displayedOffers()[this.offers().indexOf(offer)] ?? null) : null;
+  });
 
   constructor() {
     super();

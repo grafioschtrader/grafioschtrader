@@ -19,12 +19,15 @@ import grafioschtrader.repository.SecurityJpaRepository;
 /**
  * Finds the connector of this instance that corresponds to one a peer names. The definition of this instance decides: a
  * generic connector is configured per installation, so the same id can stand for another data source. It corresponds
- * only when the peer states the same domain and URL pattern and the connector serves the use.
+ * only when the peer states the same domain and URL pattern and the connector serves the use for securities.
  */
 @Component
 public class PeerConnectorMatcher {
 
   private static final Logger log = LoggerFactory.getLogger(PeerConnectorMatcher.class);
+
+  /** Instrument type of an endpoint for securities; a peer names its connectors for these only. */
+  private static final String INSTRUMENT_TYPE_SECURITY = "SECURITY";
 
   private final SecurityJpaRepository securityJpaRepository;
 
@@ -60,10 +63,12 @@ public class PeerConnectorMatcher {
     List<GenericConnectorEndpoint> endpoints = local.getEndpoints();
     boolean same = domainUrl != null && Objects.equals(domainUrl, local.getDomainUrl())
         && Objects.equals(regexUrlPattern, local.getRegexUrlPattern()) && endpoints != null
-        && endpoints.stream().anyMatch(endpoint -> feedSupport.name().equals(endpoint.getFeedSupport()));
+        && endpoints.stream().anyMatch(endpoint -> feedSupport.name().equals(endpoint.getFeedSupport())
+            && INSTRUMENT_TYPE_SECURITY.equals(endpoint.getInstrumentType()));
     if (!same) {
-      log.debug("Generic connector {} is configured differently here: domain [{}] and [{}], pattern [{}] and [{}]",
-          generic.getID(), domainUrl, local.getDomainUrl(), regexUrlPattern, local.getRegexUrlPattern());
+      log.debug("Generic connector {} is configured differently here or lacks {} for securities: domain [{}] and [{}], "
+          + "pattern [{}] and [{}]", generic.getID(), feedSupport, domainUrl, local.getDomainUrl(), regexUrlPattern,
+          local.getRegexUrlPattern());
     }
     return same;
   }

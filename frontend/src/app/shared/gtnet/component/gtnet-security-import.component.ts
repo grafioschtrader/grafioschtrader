@@ -25,6 +25,7 @@ import { SelectOptionsHelper } from '../../../lib/helper/select.options.helper';
 import { ProcessedActionData } from '../../../lib/types/processed.action.data';
 import { ProcessedAction } from '../../../lib/types/processed.action';
 import { BaseSettings } from '../../../lib/base.settings';
+import { PanelClickEvent } from '../../../lib/mainmenubar/component/iglobal.menu.attach';
 import { GTNetSecurityImpHead } from '../model/gtnet-security-imp-head';
 import { GTNetSecurityImpPos } from '../model/gtnet-security-imp-pos';
 import { GTNetSecurityImpHeadService } from '../service/gtnet-security-imp-head.service';
@@ -235,6 +236,11 @@ export class GTNetSecurityImportComponent
           this.messageToastService.showMessageI18n(InfoLevelType.SUCCESS, msgKey);
         }
       });
+  }
+
+  /** A click into the gaps of a position keeps their menu. */
+  override onComponentClick(event: PanelClickEvent): void {
+    if (!event.consumedGT) super.onComponentClick(event);
   }
 
   onPositionChanged(): void {

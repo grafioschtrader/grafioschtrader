@@ -1706,6 +1706,11 @@ The editor schedules focus and text selection after rendering the controls. Wait
 before filling the row; visibility alone allows that callback to steal focus during the ticker fill. The spec checks
 all three saved values (ISIN, ticker and currency) through the API.
 
+Two further tests cover the gaps an import leaves at a linked security: an administrator opens the offers of the
+missing connector from the gap, another user sees the gap without this menu item. Only an import with a peer stores
+gaps, so the spec adds the linked security and its gaps to the answer with the positions, and it answers the request
+for the offers itself.
+
 Volumes stay far inside the limits seeded in `V4__seed_entity_limits.sql` (200 `GTNetSecurityImpHead` per
 tenant, 200 `GTNetSecurityImpPos` per head). The spec owns exactly one import set, addressed by its name, and
 deletes it with its positions both before the first test and after the last, so an interrupted run is

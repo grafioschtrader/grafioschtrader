@@ -34,9 +34,10 @@ import { ProcessedAction } from '../../../lib/types/processed.action';
 import { FileUploadParam } from '../../../lib/generaldialog/model/file.upload.param';
 import { UploadFileDialogComponent } from '../../../lib/generaldialog/component/upload-file-dialog.component';
 import { AppHelpIds } from '../../help/help.ids';
-import { IGlobalMenuAttach } from '../../../lib/mainmenubar/component/iglobal.menu.attach';
+import { IGlobalMenuAttach, PanelClickEvent } from '../../../lib/mainmenubar/component/iglobal.menu.attach';
 import { ActivePanelService } from '../../../lib/mainmenubar/service/active.panel.service';
 import { GTNetSecurityImpGapTableComponent } from './gtnet-security-imp-gap-table.component';
+import { GenericConnectorPeerOffersDialogComponent } from '../../../genericconnector/component/generic-connector-peer-offers-dialog.component';
 import { GNetService } from '../../../lib/gnet/service/gnet.service';
 import { GNet } from '../../../lib/gnet/model/gnet';
 
@@ -84,8 +85,12 @@ import { GNet } from '../../../lib/gnet/model/gnet';
           [historicalUrl]="getUrlForPosition(position, 'historicalUrl') ?? undefined"
           [dividendUrl]="getUrlForPosition(position, 'dividendUrl') ?? undefined"
           [splitUrl]="getUrlForPosition(position, 'splitUrl') ?? undefined" />
-      } @else if (position.gaps?.length > 0) {
-        <gtnet-security-imp-gap-table [gaps]="position.gaps" [gtNetsMap]="gtNetsMap()" />
+      }
+      @if (position.gaps?.length > 0) {
+        <gtnet-security-imp-gap-table
+          [gaps]="position.gaps"
+          [gtNetsMap]="gtNetsMap()"
+          (connectorRequested)="requestedConnector.set($event)" />
       }
     </ng-template>
 
@@ -95,6 +100,11 @@ import { GNet } from '../../../lib/gnet/model/gnet';
         (closeDialog)="handleCloseEditSecurityDialog($event)"
         [securityCurrencypairCallParam]="securityCurrencypairCallParam"
         [visibleEditSecurityDialog]="visibleEditSecurityDialog()" />
+    }
+
+    <!-- Offers of the GTNet peers for the connector of a gap -->
+    @if (requestedConnector(); as shortId) {
+      <generic-connector-peer-offers-dialog [shortId]="shortId" (closeDialog)="handleClosePeerOffersDialog()" />
     }
 
     <!-- CSV Upload Dialog -->
@@ -111,7 +121,8 @@ import { GNet } from '../../../lib/gnet/model/gnet';
     SecuritycurrencyExtendedInfoComponent,
     SecurityEditComponent,
     UploadFileDialogComponent,
-    GTNetSecurityImpGapTableComponent
+    GTNetSecurityImpGapTableComponent,
+    GenericConnectorPeerOffersDialogComponent
   ]
 })
 export class GTNetSecurityImportTableComponent extends TableEditConfigBase implements OnInit, IGlobalMenuAttach {
@@ -150,6 +161,9 @@ export class GTNetSecurityImportTableComponent extends TableEditConfigBase imple
   set securityCurrencypairCallParam(value: Security) {
     this.initializedSecurityCurrencypairCallParam = value;
   }
+
+  /** Short id of the connector whose offers are shown, null while that dialog is closed */
+  readonly requestedConnector = signal<string | null>(null);
 
   /** Controls visibility of the CSV upload dialog */
   readonly visibleUploadDialog = signal(false);
@@ -263,8 +277,7 @@ export class GTNetSecurityImportTableComponent extends TableEditConfigBase imple
 
   /**
    * Determines if a position row can be expanded.
-   * Positions with a linked Security show security details.
-   * Positions with gaps (but no security) show gap information.
+   * Positions with a linked Security show security details, those with gaps what did not match.
    */
   canExpandPosition = (position: GTNetSecurityImpPos): boolean => {
     return position.security != null || (position.gaps != null && position.gaps.length > 0);
@@ -335,8 +348,8 @@ export class GTNetSecurityImportTableComponent extends TableEditConfigBase imple
   /**
    * Handles component click to refresh context menu and register with main menu bar.
    */
-  onComponentClick(event: any): void {
-    this.resetMenu();
+  onComponentClick(event: PanelClickEvent): void {
+    if (!event.consumedGT) this.resetMenu();
   }
 
   public getHelpContextId(): string {
@@ -513,6 +526,12 @@ export class GTNetSecurityImportTableComponent extends TableEditConfigBase imple
       // Reload positions to get updated security data
       this.loadPositions(this.selectedHead());
     }
+  }
+
+  /** Closes the offers of the peers and loads the positions again. */
+  handleClosePeerOffersDialog(): void {
+    this.requestedConnector.set(null);
+    this.loadPositions(this.selectedHead());
   }
 
   /**

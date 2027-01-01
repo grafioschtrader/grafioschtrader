@@ -1,4 +1,4 @@
-import { expect, Locator, Page, test } from '@playwright/test';
+import { expect, Locator, Page, Request, test } from '@playwright/test';
 
 import { loginAsFixtureUser } from './helpers';
 
@@ -24,6 +24,9 @@ import { loginAsFixtureUser } from './helpers';
  *
  * Bounded by the limits seeded in `V4__seed_entity_limits.sql`: 200 `GTNetSecurityImpHead` per tenant and 200
  * `GTNetSecurityImpPos` per head, so the handful of rows here is far inside the budget.
+ *
+ * The last tests show the gaps an import leaves. Only an import with a peer stores gaps, so they are added to the answer
+ * of the server on its way to the browser, like the offers of the peers.
  *
  * Re-runnable: the import set this spec owns is deleted by name before it is created, which takes its
  * positions with it.
@@ -57,8 +60,12 @@ const RX = {
   // the rendered text is just the translation plus the dialog dots - no trailing separator to anchor on.
   uploadCsv: /^(Upload CSV file|Hochladen CSV-Datei|UPLOAD_CSV)/,
   save: /^(Save|Speichern|SAVE)$/,
-  upload: /^(Upload|Hochladen|UPLOAD)$/
+  upload: /^(Upload|Hochladen|UPLOAD)$/,
+  connectorsFromGTNet: /^(Generic connectors from GTNet|Generische Konnektoren aus GTNet)/
 };
+
+/** Short id of a connector this installation does not have. */
+const MISSING_CONNECTOR = 'e2egap';
 
 interface ApiImpHead {
   idGtNetSecurityImpHead: number;
@@ -163,6 +170,61 @@ async function selectImportSet(page: Page, idHead: number): Promise<void> {
   );
   await page.locator('select#idGtNetSecurityImpHead').selectOption(String(idHead));
   await positionsPromise;
+}
+
+/**
+ * Shows an import set whose only position is linked with a security and has a gap for the history connector and one
+ * for the dividend connector.
+ *
+ * @returns The expanded row of this position
+ */
+async function openPositionWithGaps(page: Page): Promise<Locator> {
+  await deleteOwnImportSet(page);
+  const headers = await authHeaders(page);
+  const created = await page.request.post('/api/gtnetsecurityimphead', { headers, data: { name: IMPORT_SET.name } });
+  expect(created.ok(), await created.text()).toBeTruthy();
+  const { idGtNetSecurityImpHead } = (await created.json()) as ApiImpHead;
+  const { isin, currency } = IMPORT_SET.positions[0];
+  const position = await page.request.post('/api/gtnetsecurityimppos', {
+    headers,
+    data: { idGtNetSecurityImpHead, isin, currency }
+  });
+  expect(position.ok(), await position.text()).toBeTruthy();
+  const securities = await page.request.get('/api/security/gtnetexchange?activeOnly=false', { headers });
+  const security = (await securities.json()).securitiescurrenciesList[0];
+
+  await page.route(`**/api/gtnetsecurityimppos/head/${idGtNetSecurityImpHead}`, async (route) => {
+    const response = await route.fetch();
+    const positions = await response.json();
+    const gap = { idGtNetSecurityImpPos: positions[0].idGtNetSecurityImpPos, idGNet: 1 };
+    Object.assign(positions[0], {
+      security,
+      gaps: [
+        { ...gap, idGtNetSecurityImpGap: 1, gapCode: 2, gapMessage: MISSING_CONNECTOR },
+        { ...gap, idGtNetSecurityImpGap: 2, gapCode: 3, gapMessage: 'e2edividend' }
+      ]
+    });
+    await route.fulfill({ response, json: positions });
+  });
+  await openImportView(page);
+  await selectImportSet(page, idGtNetSecurityImpHead);
+  const table = page.locator('gtnet-security-import-table');
+  await table.locator('editable-table tbody tr a').first().click();
+  await expect(table.locator('securitycurrency-extended-info')).toBeVisible();
+  const gaps = table.locator('gtnet-security-imp-gap-table');
+  await expect(gaps).toContainText(MISSING_CONNECTOR);
+  return gaps;
+}
+
+/** Selects a gap and opens the context menu on it. */
+async function openGapMenu(page: Page, gaps: Locator, text: string): Promise<Locator> {
+  const menu = page.locator('[role="menu"]:visible');
+  await expect(menu).toHaveCount(0);
+  const row = gaps.locator('tbody tr', { hasText: text });
+  await row.click();
+  await row.click({ button: 'right' });
+  await expect(menu).toBeVisible();
+  return menu;
 }
 
 test.describe.serial('GTNet security import', () => {
@@ -289,6 +351,79 @@ test.describe.serial('GTNet security import', () => {
         `uploaded ${position.isin}`
       ).toBe(true);
     }
+  });
+
+  test('an administrator gets from a gap to the offers of the missing connector', async ({ page }) => {
+    await loginAsFixtureUser(page, 'admin');
+    const gaps = await openPositionWithGaps(page);
+    const asked: Request[] = [];
+    let offers: object[] = [
+      {
+        shortId: MISSING_CONNECTOR,
+        state: 'NEW',
+        reason: null,
+        peers: [{ domain: 'https://peer.example', pricesMayBeSent: false, examples: [] }],
+        connector: {
+          shortId: MISSING_CONNECTOR,
+          domainUrl: 'https://prices.example/',
+          needsApiKey: false,
+          endpoints: [{ feedSupport: 'FS_HISTORY', instrumentType: 'SECURITY' }]
+        },
+        idGenericConnector: null,
+        activated: null,
+        ownFingerprint: null,
+        differences: [],
+        impact: null,
+        proposedDescription: null
+      }
+    ];
+    await page.route('**/api/genericconnector/gtnet?*', async (route) => {
+      asked.push(route.request());
+      await route.fulfill({ json: { peersAsked: 1, offers, problems: [] } });
+    });
+
+    const dividendMenu = await openGapMenu(page, gaps, 'e2edividend');
+    await expect(dividendMenu.getByRole('menuitem')).toHaveCount(1);
+    await expect(dividendMenu.getByRole('menuitem', { name: RX.connectorsFromGTNet })).toHaveAttribute(
+      'aria-disabled',
+      'true'
+    );
+    await page.locator('securitycurrency-extended-info').click({ position: { x: 5, y: 5 } });
+
+    await (
+      await openGapMenu(page, gaps, MISSING_CONNECTOR)
+    )
+      .getByRole('menuitem', { name: RX.connectorsFromGTNet })
+      .click();
+    const dialog = page.locator('.p-dialog:visible');
+    // The single offer is selected without a click, so its definition is visible and its row highlighted
+    await expect(dialog.locator('generic-connector-definition')).toContainText('https://prices.example/');
+    await expect(dialog.locator('generic-connector-peer-offer-table tr.p-datatable-row-selected')).toHaveCount(1);
+    expect(asked.map((request) => new URL(request.url()).searchParams.get('shortId'))).toEqual([MISSING_CONNECTOR]);
+
+    const reloaded = page.waitForResponse((response) => response.url().includes('/api/gtnetsecurityimppos/head/'));
+    await dialog.locator('.p-dialog-close-button').click();
+    await reloaded;
+    await expect(dialog).toHaveCount(0);
+
+    offers = [];
+    await (
+      await openGapMenu(page, gaps, MISSING_CONNECTOR)
+    )
+      .getByRole('menuitem', { name: RX.connectorsFromGTNet })
+      .click();
+    await expect(dialog).toContainText(
+      new RegExp(`(No peer offers the connector|Keine Gegenstelle bietet zurzeit den Konnektor) .${MISSING_CONNECTOR}.`)
+    );
+  });
+
+  test('a user who is not an administrator sees the gap without the menu item', async ({ page }) => {
+    await loginAsFixtureUser(page, 'alledit');
+    const gaps = await openPositionWithGaps(page);
+    const menu = await openGapMenu(page, gaps, MISSING_CONNECTOR);
+    await expect(menu.getByRole('menuitem', { name: RX.create }).first()).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: RX.connectorsFromGTNet })).toHaveCount(0);
+    await deleteOwnImportSet(page);
   });
 
   test('removes the import set again', async ({ page }) => {
