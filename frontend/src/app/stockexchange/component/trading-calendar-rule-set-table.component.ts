@@ -1,7 +1,6 @@
 import { Component, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TranslateModule } from '@ngx-translate/core';
-import { MenuItem } from '@openng/optimus-ui/api';
 import { DialogService } from '@openng/optimus-ui/dynamicdialog';
 import { TooltipModule } from '@openng/optimus-ui/tooltip';
 import { forkJoin, Subscription } from 'rxjs';
@@ -105,12 +104,6 @@ export class TradingCalendarRuleSetTableComponent extends TableCrudSupportMenu<T
 
   override prepareCallParam(entity: TradingCalendarRuleSet | null): void {
     this.callParam = entity;
-  }
-
-  /** An existing rule set offers row actions; create a different set with no row selected. */
-  protected override getEditMenuItems(entity: TradingCalendarRuleSet | null): MenuItem[] {
-    const items = super.getEditMenuItems(entity);
-    return entity ? items.filter((item) => !item.label?.startsWith('CREATE|')) : items;
   }
 
   override getHelpContextId(): string {
