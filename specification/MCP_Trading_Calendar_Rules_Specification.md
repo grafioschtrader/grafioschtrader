@@ -313,7 +313,7 @@ The tool descriptions carry the working rules, as for the import templates. They
   after the update, without a new consent.
 
 **User manual**, German and English: `intro/settings/ai/assistant` gets a section on creating and extending a rule set
-with an assistant, and `basedata/instrumentbased/stockexchange/tradingcalendarruleset` links to it. Limits to document:
+with an assistant, and `basedata/stockexchange/tradingcalendarruleset` links to it. Limits to document:
 GT does not verify the source, lunisolar holidays have to be extended yearly, and the user assigns the rule set to the
 exchange.
 
