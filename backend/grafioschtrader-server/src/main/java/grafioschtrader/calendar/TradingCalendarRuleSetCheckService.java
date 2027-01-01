@@ -66,9 +66,8 @@ public class TradingCalendarRuleSetCheckService {
   }
 
   /** Everything a user agrees to. A difference in any part of it makes the check outdated. */
-  private record HashedContent(String name, String mic, Integer idExtendsRuleSet, String ruleYaml,
-      List<PublishedYear> publishedYears, Integer idStored, Integer version, List<LocalDate> closures,
-      List<RuleSetChange> changes) {
+  private record HashedContent(TradingCalendarRuleSetDraft draft, List<PublishedYear> publishedYears, Integer idStored,
+      Integer version, List<LocalDate> closures, List<RuleSetChange> changes) {
   }
 
   /**
@@ -124,10 +123,9 @@ public class TradingCalendarRuleSetCheckService {
     findings.addAll(evaluation.findings);
     boolean savable = draft && !evaluation.comparedYears.isEmpty()
         && findings.stream().noneMatch(finding -> finding.severity() == RuleSetCheck.Severity.ERROR);
-    String checkHash = savable ? hash(new HashedContent(ruleSet.getName(), ruleSet.getMic(),
-        ruleSet.getIdExtendsRuleSet(), normalizedYaml(ruleSet.getRuleYaml()), sorted(publishedYears), id,
-        id == null ? null : stored.get(id).getVersion(), List.copyOf(evaluation.tradingClosures().keySet()), changes))
-        : null;
+    String checkHash = savable ? hash(new HashedContent(TradingCalendarRuleSetDraft.of(ruleSet), sorted(publishedYears),
+        id, id == null ? null : stored.get(id).getVersion(), List.copyOf(evaluation.tradingClosures().keySet()),
+        changes)) : null;
     return new RuleSetCheck(savable, checkHash, evaluation.period().coveredFrom(evaluation.effective()),
         evaluation.period().coveredThrough(evaluation.effective()), findings, evaluation.comparisons, changes,
         evaluation.closures(ClientClock.today().getYear()));
@@ -161,7 +159,7 @@ public class TradingCalendarRuleSetCheckService {
       SortedSet<LocalDate> tradingDates, CalendarPeriod period) {
     List<RuleSetChange> changes = new ArrayList<>();
     for (Integer idAffected : changed.withDescendants(id)) {
-      HolidayRuleSet before = stored.resolve(idAffected);
+      HolidayRuleSet before = resolveStored(stored, idAffected);
       HolidayRuleSet after = changed.resolve(idAffected);
       SortedSet<LocalDate> added = closureDates(after, tradingDates);
       SortedSet<LocalDate> removed = closureDates(before, tradingDates);
@@ -178,6 +176,17 @@ public class TradingCalendarRuleSetCheckService {
       }
     }
     return changes;
+  }
+
+  /**
+   * Rules that were saved before a stricter validation give no closures, and a draft has to be able to correct them.
+   */
+  private static HolidayRuleSet resolveStored(RuleSetHierarchy stored, Integer id) {
+    try {
+      return stored.resolve(id);
+    } catch (IllegalStateException e) {
+      return new HolidayRuleSet();
+    }
   }
 
   private static SortedSet<LocalDate> closureDates(HolidayRuleSet ruleSet, SortedSet<LocalDate> tradingDates) {
@@ -202,11 +211,6 @@ public class TradingCalendarRuleSetCheckService {
     return publishedYears.stream().sorted(Comparator.comparing(PublishedYear::year))
         .map(year -> new PublishedYear(year.year(), year.sourceUrl(), year.closures().stream().sorted().toList()))
         .toList();
-  }
-
-  /** Line ends and blank text make no difference to the rules. */
-  static String normalizedYaml(String ruleYaml) {
-    return ruleYaml == null || ruleYaml.isBlank() ? null : ruleYaml.replace("\r\n", "\n");
   }
 
   private static String hash(HashedContent content) {

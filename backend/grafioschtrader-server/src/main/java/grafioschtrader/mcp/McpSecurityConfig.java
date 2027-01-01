@@ -34,6 +34,8 @@ import grafiosch.security.AccessTokenAuthenticationService;
 import grafiosch.security.AccessTokenClientInfoProvider;
 import grafiosch.security.filter.AccessTokenAuthenticationFilter;
 import grafiosch.service.LoginAttemptServiceIpAddress;
+import grafioschtrader.calendar.PublishedYear;
+import grafioschtrader.calendar.TradingCalendarRuleSetDraft;
 import grafioschtrader.connector.instrument.generic.ConnectorDraft;
 import grafioschtrader.connector.instrument.generic.ConnectorTestCase;
 import grafioschtrader.mcp.help.HelpIndexProvider;
@@ -135,17 +137,18 @@ public class McpSecurityConfig {
   }
 
   /**
-   * The tools offered by the server. They are registered explicitly from the five tool beans, the reading tools, the
-   * alert tools, the connector tools, the import template tools and the help tools, with the annotation scanner and the
-   * conversion of {@code ToolCallback} beans switched off, so that no other bean can become a public tool. The help
-   * tools are left out when the instance has no address to load the documentation from.
+   * The tools offered by the server. They are registered explicitly from the six tool beans, the reading tools, the
+   * alert tools, the connector tools, the import template tools, the calendar rule tools and the help tools, with the
+   * annotation scanner and the conversion of {@code ToolCallback} beans switched off, so that no other bean can become
+   * a public tool. The help tools are left out when the instance has no address to load the documentation from.
    */
   @Bean
   List<SyncToolSpecification> gtMcpToolSpecifications(GTMcpReadTools gtMcpReadTools, GTMcpAlertTools gtMcpAlertTools,
       GTMcpConnectorTools gtMcpConnectorTools, GTMcpImportTemplateTools gtMcpImportTemplateTools,
-      GTMcpHelpTools gtMcpHelpTools, HelpIndexProvider helpIndexProvider) {
-    List<Object> toolBeans = new ArrayList<>(
-        List.of(gtMcpReadTools, gtMcpAlertTools, gtMcpConnectorTools, gtMcpImportTemplateTools));
+      GTMcpCalendarRuleTools gtMcpCalendarRuleTools, GTMcpHelpTools gtMcpHelpTools,
+      HelpIndexProvider helpIndexProvider) {
+    List<Object> toolBeans = new ArrayList<>(List.of(gtMcpReadTools, gtMcpAlertTools, gtMcpConnectorTools,
+        gtMcpImportTemplateTools, gtMcpCalendarRuleTools));
     if (helpIndexProvider.isConfigured()) {
       toolBeans.add(gtMcpHelpTools);
     }
@@ -157,6 +160,9 @@ public class McpSecurityConfig {
             Map.of("draft", schemaOf(ConnectorDraft.class, "readableName", "description")));
         case GTMcpImportTemplateTools.CHECK_TOOL, GTMcpImportTemplateTools.CREATE_TOOL, GTMcpImportTemplateTools.UPDATE_TOOL -> describeDraft(
             tool, Map.of("draft", schemaOf(ImportTemplateDraft.class)));
+        case GTMcpCalendarRuleTools.CHECK_TOOL, GTMcpCalendarRuleTools.CREATE_TOOL, GTMcpCalendarRuleTools.UPDATE_TOOL -> describeDraft(
+            tool, Map.of("draft", schemaOf(TradingCalendarRuleSetDraft.class), "publishedYears",
+                listOf(schemaOf(PublishedYear.class))));
         default -> tool;
         }).toList();
   }
@@ -191,6 +197,11 @@ public class McpSecurityConfig {
       schema.withArray("required").add(field);
     }
     return schema;
+  }
+
+  /** The schema of a list whose elements have the given schema. */
+  private static JsonNode listOf(JsonNode element) {
+    return JsonMapper.shared().createObjectNode().put("type", "array").set("items", element);
   }
 
   /**
