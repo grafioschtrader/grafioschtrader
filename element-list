@@ -58,6 +58,7 @@ grafioschtrader.algo.strategy.model.complex.enums
 grafioschtrader.algo.strategy.model.complex.profit
 grafioschtrader.algo.strategy.model.exposure
 grafioschtrader.algo.strategy.model.rebalacing
+grafioschtrader.calendar
 grafioschtrader.calendar.rule
 grafioschtrader.common
 grafioschtrader.config

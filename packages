@@ -175,6 +175,7 @@ grafioschtrader.mcp
 grafioschtrader.mcp.oauth
 grafioschtrader.mcp.help
 grafioschtrader.service
+grafioschtrader.calendar
 grafiosch.integration.gnet
 grafiosch.integration.entities
 grafiosch.integration.repository
