@@ -76,6 +76,25 @@ spring.mail.properties.mail.smtp.starttls.enable=true
 spring.mail.properties.mail.smtp.ssl.enable = false
 ```
 
+## GTNet: sharing price data between instances
+Every portfolio tracker needs price data, and that data has to come from somewhere. Free sources change or disappear, commercial ones cost money, and hardly any source covers every security. Usually each installation has to solve this problem on its own.
+
+GT's answer is **GTNet**, and it is what sets GT apart from other portfolio software. You can run GT as a **standalone instance** that gets its data only from its own data sources. Or you can connect it through GTNet with other GT instances, its **peers**, so that they help each other out: if your instance lacks the prices of a security, a peer may have them.
+
+- **No central server**: Instances connect directly to each other. Each administrator decides which peers to connect to and which kinds of data to share.
+- **More than prices**: Besides intraday and historical prices, peers can share security metadata, sector and fund data, dividend history and the definitions of generic connectors.
+- **Portfolios stay private**: Holdings and transactions are not exchanged.
+
+<p align="center">
+    <a href="./assets/gtnet_linked_networks_en.svg" target="_blank">
+        <img src="./assets/gtnet_linked_networks_en.svg" alt="Two closed GTNet networks of two GT instances each, joined by a new link between instances B and D, next to a list of the data peers can share. Below them, two standalone instances without GTNet.">
+    </a>
+</p>
+
+The diagram shows both ways of running GT. Instances A and B form one closed network, C and D another. A new link between B and D lets these two exchange data directly, while A and C keep only their existing connections. Instances E and F work without GTNet.
+
+GTNet is still being developed; completion is planned for version 0.42.0. The user manual has an [overview of GTNet](//grafioschtrader.github.io/gt-user-manual/en/admindata/gtnet/) and a guide to [getting started](//grafioschtrader.github.io/gt-user-manual/en/admindata/gtnet/gettingstarted/).
+
 ## Contributing
 If you want to contribute to this project and make it better, your help is very welcome — code, tests, translations, documentation, new data feed connectors, or a good bug report.
 
